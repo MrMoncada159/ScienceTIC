@@ -1,0 +1,33 @@
+# Dependencias Node.js
+node_modules/
+server/node_modules/
+
+# Variables de entorno y credenciales locales
+.env
+server/.env
+*.env.local
+!.env.example
+!server/.env.example
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Base de datos SQLite local (se regenera con scripts/seed-database.js o export_database_sql.py)
+server/db/*.sqlite
+server/db/*.sqlite-shm
+server/db/*.sqlite-wal
+*.db
+
+# Artefactos temporales, logs y capturas de pruebas
+.test_artifacts/
+*.log
+*.tmp
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

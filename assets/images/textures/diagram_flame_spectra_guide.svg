@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 200" width="700" height="200">
+  <rect x="10" y="10" width="680" height="180" rx="10" fill="#12092B" stroke="#00F0FF" stroke-width="3"/>
+  <text x="350" y="38" text-anchor="middle" font-family="'Courier New', monospace" font-size="16" font-weight="900" fill="#FFEE00">ESPECTROS DE EMISIÓN ATÓMICA A LA LLAMA</text>
+  <!-- 7 elementos -->
+  <g transform="translate(30, 60)" font-family="'Courier New', monospace" font-size="13" font-weight="700">
+    <g transform="translate(0, 0)"><circle cx="40" cy="40" r="28" fill="#E03C31"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Li</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#E03C31">Carmín</text></g>
+    <g transform="translate(90, 0)"><circle cx="40" cy="40" r="28" fill="#F5D033"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Na</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#F5D033">Amarillo</text></g>
+    <g transform="translate(180, 0)"><circle cx="40" cy="40" r="28" fill="#FF1E8E"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">K</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#FF1E8E">Lila</text></g>
+    <g transform="translate(270, 0)"><circle cx="40" cy="40" r="28" fill="#FF6B00"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Ca</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#FF6B00">Naranja</text></g>
+    <g transform="translate(360, 0)"><circle cx="40" cy="40" r="28" fill="#E03C31"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Sr</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#E03C31">Escarlata</text></g>
+    <g transform="translate(450, 0)"><circle cx="40" cy="40" r="28" fill="#74B743"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Ba</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#74B743">Manzana</text></g>
+    <g transform="translate(540, 0)"><circle cx="40" cy="40" r="28" fill="#00F0FF"/><text x="40" y="90" text-anchor="middle" fill="#F4EFE6">Cu</text><text x="40" y="105" text-anchor="middle" font-size="10" fill="#00F0FF">Esmeralda</text></g>
+  </g>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150" width="150" height="150">
+  <polygon points="75 6 144 75 75 144 6 75" fill="#F4EFE6" stroke="#E03C31" stroke-width="8"/>
+  <!-- Dos tubos vertiendo líquido corrosivo sobre barra y mano -->
+  <rect x="52" y="104" width="46" height="10" fill="#1C1B18"/>
+  <path d="M42 42 L58 58 L52 64 L36 48 Z" fill="#1C1B18"/>
+  <circle cx="58" cy="80" r="3" fill="#1C1B18"/>
+  <circle cx="58" cy="94" r="3.5" fill="#1C1B18"/>
+  <path d="M108 42 L92 58 L98 64 L114 48 Z" fill="#1C1B18"/>
+  <circle cx="92" cy="80" r="3" fill="#1C1B18"/>
+  <circle cx="92" cy="94" r="3.5" fill="#1C1B18"/>
+</svg>

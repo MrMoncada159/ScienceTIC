@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 160" width="512" height="160">
+  <defs>
+    <filter id="neonGlow" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#00F0FF"/>
+    </filter>
+    <pattern id="darkGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#00F0FF" stroke-width="0.6" stroke-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect x="10" y="10" width="492" height="140" rx="14" fill="#12092B" stroke="#00F0FF" stroke-width="3.5" filter="url(#neonGlow)"/>
+  <rect x="14" y="14" width="484" height="132" rx="10" fill="url(#darkGrid)"/>
+
+  <g transform="translate(22, 18)">
+    <rect x="4" y="4" width="104" height="104" rx="18" fill="#F4EFE6" stroke="#FF1E8E" stroke-width="3.5"/>
+    <ellipse cx="56" cy="60" rx="42" ry="13" transform="rotate(-25 56 60)" fill="none" stroke="#00F0FF" stroke-width="2.8"/>
+    <ellipse cx="56" cy="60" rx="42" ry="13" transform="rotate(25 56 60)" fill="none" stroke="#FF1E8E" stroke-width="2.8"/>
+    <path d="M46 20 h20 v18 l20 40 a5 5 0 0 1 -4.5 8 h-51 a5 5 0 0 1 -4.5 -8 l20 -40 z" fill="#1F1147" stroke="#1C1B18" stroke-width="3.5"/>
+    <path d="M36 58 q20 5 40 0 l10 20 a3 3 0 0 1 -2.8 4.5 h-54.4 a3 3 0 0 1 -2.8 -4.5 z" fill="#00F0FF" fill-opacity="0.8"/>
+    <rect x="41" y="15" width="30" height="8" rx="3" fill="#F5D033" stroke="#1C1B18" stroke-width="2"/>
+    <circle cx="52" cy="68" r="5" fill="#FFEE00" stroke="#1C1B18" stroke-width="1.8"/>
+    <circle cx="88" cy="34" r="5" fill="#74B743" stroke="#1C1B18" stroke-width="1.8"/>
+  </g>
+
+  <g transform="translate(148, 38)">
+    <text x="2" y="46" font-family="'Courier New', monospace" font-size="44" font-weight="900" fill="#FF1E8E" letter-spacing="1" opacity="0.7">Science<tspan fill="#00F0FF">TIC</tspan></text>
+    <text x="0" y="44" font-family="'Courier New', monospace" font-size="44" font-weight="900" fill="#F4EFE6" letter-spacing="1">Science<tspan fill="#FFEE00">TIC</tspan></text>
+    <rect x="0" y="56" width="290" height="22" rx="4" fill="#1F1147" stroke="#00F0FF" stroke-width="2"/>
+    <text x="10" y="71" font-family="'Courier New', monospace" font-size="13" font-weight="900" fill="#00F0FF" letter-spacing="2.5">LABORATORIO QUÍMICO 2.5D</text>
+  </g>
+</svg>

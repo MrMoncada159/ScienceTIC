@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 260" width="380" height="260">
+  <!-- Gradilla madera -->
+  <rect x="20" y="120" width="340" height="18" fill="#F5D033" stroke="#1C1B18" stroke-width="3"/>
+  <rect x="20" y="210" width="340" height="22" fill="#F5D033" stroke="#1C1B18" stroke-width="3"/>
+  <rect x="30" y="60" width="16" height="170" fill="#F5D033" stroke="#1C1B18" stroke-width="3"/>
+  <rect x="334" y="60" width="16" height="170" fill="#F5D033" stroke="#1C1B18" stroke-width="3"/>
+  <!-- 6 tubos -->
+  <g fill="#8AB8CE" fill-opacity="0.3" stroke="#1C1B18" stroke-width="2">
+    <path d="M68 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+    <path d="M116 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+    <path d="M164 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+    <path d="M212 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+    <path d="M260 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+    <path d="M308 60 v140 a10 10 0 0 0 20 0 v-140 z"/>
+  </g>
+</svg>

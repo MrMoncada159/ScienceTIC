@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScienceTIC — Test Runner (Fases 1 a 15)</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/pwa/favicon.svg" />
+  <link rel="alternate icon" href="./assets/icons/pwa/favicon.ico" />
+  <link rel="apple-touch-icon" href="./assets/icons/pwa/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/base.css" />
+  <link rel="stylesheet" href="./styles/layout.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+</head>
+<body>
+  <main class="app-main">
+    <section class="arcade-card">
+      <h1>ScienceTIC — Suite de Pruebas de Aceptación (Fases 1 a 15)</h1>
+      <p id="test-summary" data-status="RUNNING">Ejecutando pruebas en el navegador...</p>
+    </section>
+
+    <section class="ink-card">
+      <h2>Resultados Detallados</h2>
+      <ul class="feature-list" id="test-results-list"></ul>
+    </section>
+
+    <!-- Contenedor aislado para montar y probar la aplicación real -->
+    <div id="test-sandbox" style="margin-top: 2rem; overflow-x: hidden; max-width: 100%;"></div>
+  </main>
+
+  <script>
+    window.addEventListener('error', function(e) {
+      var summaryEl = document.getElementById('test-summary');
+      if (summaryEl) {
+        summaryEl.setAttribute('data-status', 'SCRIPT_ERROR');
+        var loc = (e.filename || '') + ':' + (e.lineno || '') + ':' + (e.colno || '');
+        summaryEl.textContent = 'SCRIPT_ERROR [' + loc + ']: ' + (e.error ? e.error.stack || e.error.message : e.message);
+      }
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+      var summaryEl = document.getElementById('test-summary');
+      if (summaryEl) {
+        summaryEl.setAttribute('data-status', 'PROMISE_ERROR');
+        summaryEl.textContent = 'PROMISE_ERROR: ' + (e.reason ? e.reason.stack || e.reason.message : e.reason);
+      }
+    });
+  </script>
+
+  <script type="module">
+    import { runAllPhase1Tests } from './src/tests/testSuites.js';
+
+    async function executeRunner() {
+      const summaryEl = document.getElementById('test-summary');
+      const listEl = document.getElementById('test-results-list');
+      const sandboxEl = document.getElementById('test-sandbox');
+
+      const report = await runAllPhase1Tests(sandboxEl);
+      window.__TEST_REPORT__ = report;
+
+      summaryEl.setAttribute('data-status', report.status);
+      summaryEl.textContent = `Estado: ${report.status} · Pasaron: ${report.passed}/${report.total} · Fallaron: ${report.failed} · Errores runtime: ${report.runtimeErrors.length}`;
+      if (report.runtimeErrors.length > 0) {
+        summaryEl.textContent += ` [${report.runtimeErrors.join(' | ')}]`;
+      }
+
+      listEl.innerHTML = report.results.map((r) => `
+        <li class="feature-item" data-test-status="${r.status}">
+          <span><strong>[${r.status}]</strong> ${r.name} ${r.error ? `— <em>${r.error}</em>` : ''}</span>
+          <span class="badge ${r.status === 'PASS' ? 'badge-phase-active' : 'badge-verify'}">${r.durationMs} ms</span>
+        </li>
+      `).join('');
+    }
+
+    executeRunner();
+  </script>
+</body>
+</html>

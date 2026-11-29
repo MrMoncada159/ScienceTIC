@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" width="300" height="420">
+  <path d="M120 40 h60 v70 l95 240 a16 16 0 0 1 -14 22 h-222 a16 16 0 0 1 -14 -22 l95 -240 v-70 z" fill="#8AB8CE" fill-opacity="0.15" stroke="#1C1B18" stroke-width="4"/>
+  <rect x="110" y="32" width="80" height="14" rx="2" fill="#F4EFE6" stroke="#1C1B18" stroke-width="3"/>
+  <line x1="160" y1="210" x2="200" y2="210" stroke="#1C1B18" stroke-width="2"/>
+  <text x="115" y="215" font-family="'Courier New', monospace" font-size="14" font-weight="700" fill="#1C1B18">250mL</text>
+  <line x1="175" y1="260" x2="220" y2="260" stroke="#1C1B18" stroke-width="2"/>
+  <text x="130" y="265" font-family="'Courier New', monospace" font-size="14" font-weight="700" fill="#1C1B18">150mL</text>
+  <line x1="190" y1="310" x2="240" y2="310" stroke="#1C1B18" stroke-width="2"/>
+  <text x="145" y="315" font-family="'Courier New', monospace" font-size="14" font-weight="700" fill="#1C1B18">50mL</text>
+</svg>

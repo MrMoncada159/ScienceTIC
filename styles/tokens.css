@@ -1,0 +1,162 @@
+/**
+ * LAB QUEST 2.5D — Design Tokens
+ * Basado en la Biblia Visual "Neo-Vintage Arcade Ink"
+ * Regla de oro: Objetos interactivos y tarjetas en "Papel y Tinta" (años 30/50);
+ * Mundo, fondo, HUD y acentos en "Gabinete Arcade 1984".
+ * Cero referencias a marcas o personajes de terceros.
+ */
+
+/* === Tipografías Locales WOFF2 (100% Offline) === */
+@font-face {
+  font-family: 'Courier Prime';
+  src: url('../assets/fonts/CourierPrime-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Courier Prime';
+  src: url('../assets/fonts/CourierPrime-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'VT323';
+  src: url('../assets/fonts/VT323-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Share Tech Mono';
+  src: url('../assets/fonts/ShareTechMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Comic Relief';
+  src: url('../assets/fonts/ComicRelief-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Comic Relief';
+  src: url('../assets/fonts/ComicRelief-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* === A. Paleta "Papel de Cómic" (Objetos físicos, tarjetas de trabajo, cristalería) === */
+  --ink-black: #1C1B18;          /* Carbón cálido (nunca #000000 puro) */
+  --paper-cream: #F4EFE6;        /* Crema papel antiguo */
+  --paper-cream-dark: #E6DEC8;   /* Papel sombreado / borde interior */
+  --comic-yellow: #F5D033;       /* Mostaza cálido */
+  --comic-red: #E03C31;          /* Bermellón impreso */
+  --comic-blue: #8AB8CE;         /* Azul pastel sucio */
+  --comic-green: #74B743;        /* Verde hoja retro */
+
+  /* === B. Paleta "Gabinete Arcade 1984" (Fondos, entorno, HUD y navegación) === */
+  --arcade-void: #12092B;        /* Violeta abisal */
+  --arcade-night: #1F1147;       /* Azul noche */
+  --arcade-surface: #281758;     /* Panel arcade elevado */
+  --arcade-surface-alt: #341F6E; /* Panel arcade secundario */
+  --neon-magenta: #FF1E8E;       /* Magenta eléctrico */
+  --neon-cyan: #00F0FF;          /* Cian láser */
+  --neon-orange: #FF6B00;        /* Naranja sintético (alerta/energía) */
+  --neon-yellow: #FFEE00;        /* Amarillo láser (marcadores HUD) */
+
+  /* === C. Tokens semánticos de interfaz === */
+  --bg-primary: var(--arcade-void);
+  --bg-secondary: var(--arcade-night);
+  --text-on-dark: var(--paper-cream);
+  --text-muted-on-dark: #C4B9D8;
+  --text-on-paper: var(--ink-black);
+  --text-muted-on-paper: #4A463D;
+
+  /* === D. Tipografía (Pilas locales seguras, 100% offline) === */
+  --font-arcade: 'Share Tech Mono', 'VT323', 'Courier Prime', 'Courier New', 'Consolas', 'Lucida Console', monospace;
+  --font-ui: 'Trebuchet MS', 'Segoe UI', 'Comic Relief', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Courier Prime', 'Consolas', 'Courier New', monospace;
+  --font-telemetry: 'VT323', 'Share Tech Mono', 'Courier Prime', monospace;
+  --font-comic: 'Comic Relief', 'Trebuchet MS', sans-serif;
+
+  /* === E. Escalado tipográfico fluido === */
+  --text-xs: clamp(0.75rem, 0.72rem + 0.15vw, 0.82rem);
+  --text-sm: clamp(0.85rem, 0.82rem + 0.2vw, 0.94rem);
+  --text-base: clamp(0.95rem, 0.9rem + 0.25vw, 1.05rem);
+  --text-lg: clamp(1.1rem, 1.02rem + 0.4vw, 1.28rem);
+  --text-xl: clamp(1.3rem, 1.15rem + 0.7vw, 1.65rem);
+  --text-2xl: clamp(1.55rem, 1.35rem + 1vw, 2.1rem);
+
+  /* === F. Espaciado y dimensiones táctiles === */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  --touch-min: 44px; /* Requisito obligatorio móvil/escritorio */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* === G. Trazo de tinta y efectos Off-Register / Rim Light === */
+  --ink-border-thick: 3px solid var(--ink-black);
+  --ink-border-thin: 2px solid var(--ink-black);
+  --arcade-border-cyan: 2px solid var(--neon-cyan);
+  --arcade-border-magenta: 2px solid var(--neon-magenta);
+
+  /* Desplazamiento de imprenta (Off-Register Print) + Rim Light */
+  --shadow-ink-offset: 4px 4px 0px var(--ink-black);
+  --shadow-ink-offset-sm: 2px 2px 0px var(--ink-black);
+  --shadow-neon-cyan: 0 0 10px rgba(0, 240, 255, 0.45), 3px 3px 0px var(--ink-black);
+  --shadow-neon-magenta: 0 0 10px rgba(255, 30, 142, 0.45), 3px 3px 0px var(--ink-black);
+
+  /* === H. Parámetros modulados por Calidad Visual y Efectos Selectivos === */
+  --scanline-opacity: 0.05;
+  --glow-strength: 1;
+  --aberration-shadow: -1.5px 0 0 rgba(255, 30, 142, 0.85), 1.5px 0 0 rgba(0, 240, 255, 0.85);
+  --halftone-pattern: radial-gradient(rgba(28, 27, 24, 0.075) 1.1px, transparent 0), url('../assets/images/textures/texture_bended_halftone_dots.svg');
+  --character-fps-step: 0.0833s; /* 12 FPS = 83.3ms por fotograma */
+}
+
+/* Ajuste por calidad visual media */
+:root[data-visual-quality="medium"] {
+  --scanline-opacity: 0.03;
+  --glow-strength: 0.5;
+  --aberration-shadow: -1px 0 0 rgba(255, 30, 142, 0.65), 1px 0 0 rgba(0, 240, 255, 0.65);
+  --shadow-neon-cyan: 3px 3px 0px var(--ink-black);
+  --shadow-neon-magenta: 3px 3px 0px var(--ink-black);
+}
+
+/* Ajuste por calidad visual reducida o ahorro de recursos */
+:root[data-visual-quality="low"] {
+  --scanline-opacity: 0;
+  --glow-strength: 0;
+  --aberration-shadow: none;
+  --halftone-pattern: none;
+  --shadow-neon-cyan: 2px 2px 0px var(--ink-black);
+  --shadow-neon-magenta: 2px 2px 0px var(--ink-black);
+}
+
+/* Desactivación explícita de scanlines CRT */
+:root[data-crt="off"] {
+  --scanline-opacity: 0;
+}
+
+/* Desactivación explícita de aberración cromática RGB */
+:root[data-aberration="off"] {
+  --aberration-shadow: none;
+}
+
+/* Desactivación explícita de tramas Ben-Day / semitono */
+:root[data-halftone="off"] {
+  --halftone-pattern: none;
+}
+

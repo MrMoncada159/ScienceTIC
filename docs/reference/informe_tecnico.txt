@@ -1,0 +1,230 @@
+﻿
+INFORME TÉCNICO DE UNREAL CHEMIST
+Análisis funcional, catálogo químico de referencia y especificación para construir un simulador equivalente
+Documento de referencia para diseño y desarrollo independiente | Versión: 18 de octubre de 2026
+Importante: informe basado en información pública y especificación técnica propuesta. No es una extracción del código fuente ni una garantía de que cada elemento descrito esté presente en todas las versiones del juego.
+
+0. Alcance, método y límite de precisión
+Propósito. Documentar las funciones públicas verificables de Unreal Chemist y traducirlas a una especificación de diseño que permita construir un simulador educativo con mecánicas equivalentes: selección de sustancias, mezcla, observación de reacciones, control de variables, ensayos térmicos, llama, pH, solubilidad, tabla periódica y herramientas didácticas.
+Límite esencial. No existe en las fuentes públicas consultadas una lista completa y auditable de cada sustancia, cada receta, cada animación ni las reglas internas del motor. Por tanto, este informe no afirma conocer datos privados del código ni inventa una lista de 800/2.000 reacciones como si se hubiera extraído de la aplicación. La ficha pública de Android indica más de 170 sustancias y más de 800 simulaciones; otras fichas o textos promocionales muestran cifras distintas, por lo que deben tratarse como cifras promocionales/versionadas, no como un inventario fijo universal.
+Cómo leer el documento. Etiqueta DOCUMENTADO = descrito en la ficha pública oficial o del distribuidor. ETAPA DE VERIFICACIÓN = debe inspeccionarse dentro de la versión concreta de la aplicación. ESPECIFICACIÓN PROPUESTA = diseño recomendado para reproducir la experiencia, no afirmación sobre su implementación interna.
+Identidad y fuentes. Unreal Chemist es una aplicación de laboratorio químico virtual para móviles. La página de PixelMiller indica más de 170 sustancias y más de 800 simulaciones, además de mezcla, llama, calentamiento, cantidad/concentración, temperatura, tiempo, pH e ignición de gases inflamables. Google Play también menciona una tabla periódica y otras funciones educativas. Fuentes al final.
+1. Resumen ejecutivo
+Experiencia central. El usuario elige reactivos de un catálogo, define cantidades y concentraciones, los combina en un recipiente virtual y observa un resultado visual que puede incluir cambio de color, precipitado, burbujeo/gas, variación de pH, emisión luminosa, llama o cambio asociado a temperatura. El tiempo puede ralentizarse o acelerarse.
+Módulos anunciados. Laboratorio de mezcla; calentamiento de elementos; prueba de llama de sales; control de temperatura; control de cantidad/concentración; controles de velocidad temporal; medición de pH e indicadores; precipitación/solubilidad; ignición de gases inflamables; tabla periódica interactiva 3D; herramientas/juegos educativos y solucionador químico aparecen en materiales promocionales de la aplicación.
+Objetivo realista. Para alcanzar una reproducción funcional, la fidelidad debe medirse por comportamiento observable y cobertura de casos de prueba, no por copiar activos, marca, textos o código propietario. Crear una implementación independiente con recursos visuales propios evita confundir equivalencia mecánica con copia de propiedad intelectual.
+2. Funciones: matriz de evidencia y requisitos
+2.1 Laboratorio de mezcla — DOCUMENTADO. Seleccionar sustancias y mezclarlas para observar su interacción. Requisito: lista de reactivos, selección múltiple, recipiente activo, botón de añadir/mezclar, animación de reacción, estado final y opción de limpiar o reiniciar.
+2.2 Cantidad y concentración — DOCUMENTADO. La ficha anuncia ajustes de cantidad y concentración. Requisito: cada adición debe guardar sustancia, cantidad, unidad y concentración; la reacción debe leer esos valores y no limitarse a una animación fija.
+2.3 Temperatura — DOCUMENTADO. Permite regular la temperatura de reacción y modificarla en procesos de precipitación para observar efectos sobre solubilidad. Requisito: slider/entrada numérica, unidad visible, límites definidos y recalculado del estado de equilibrio o de la simulación cuando cambie.
+2.4 Tiempo — DOCUMENTADO. La ficha anuncia ralentizar/acelerar el tiempo. Requisito: pausa, velocidad normal y multiplicadores de velocidad; el reloj simulado debe afectar cinética visual y evolución temporal, no acelerar la interfaz completa.
+2.5 pH e indicadores — DOCUMENTADO. Se anuncia comprobación del pH y de su cambio con indicadores. Requisito: lectura de pH, escala visual, selección de indicador, color calculado a partir del pH y registro antes/después.
+2.6 Precipitación y solubilidad — DOCUMENTADO. Se anuncia modificar temperatura en reacciones de precipitación y observar su efecto en solubilidad. Requisito: reglas de solubilidad, cantidades iónicas, formación/disolución del sólido y representación del precipitado.
+2.7 Ignición de gases — DOCUMENTADO. La ficha menciona encender gases inflamables producidos en una reacción. Requisito: detectar un gas etiquetado como inflamable y una condición de ignición permitida; representar el efecto con animación segura y explicación educativa.
+2.8 Ensayos de llama y calentamiento — DOCUMENTADO. Se anuncia quemar sales para obtener llamas de colores y calentar elementos para observar colores emitidos. Requisito: acción de prueba térmica, especie ensayada, color de emisión configurado, animación, rótulo y nota de que el color depende de la especie y condiciones.
+2.9 Tabla periódica 3D — DOCUMENTADO EN PROMOCIÓN. La ficha promocional describe tabla periódica interactiva 3D y consulta de órbitas electrónicas, estructuras cristalinas y espectros de emisión. Cada propiedad debe tener fuente de datos científica y nivel de detalle explícito.
+2.10 Juegos y solucionador — DOCUMENTADO EN PROMOCIÓN. Material promocional de Google Play menciona juegos como titulaciones y análisis de sales, y un solucionador de química. Verificar qué módulos están disponibles en la versión, idioma y plan instalados; no asumir que todas las funciones aparecen en todos los dispositivos.
+3. Inventario químico: taxonomía que debe implementarse
+Principio. El inventario exacto de Unreal Chemist no puede reconstruirse solo desde las descripciones públicas. Para lograr cobertura equivalente, se debe crear una base de datos extensible, registrar cada sustancia observada y comparar el catálogo con la aplicación instalada.
+3.1 Elementos. Representar elementos por símbolo, nombre, número atómico, masa atómica, grupo, período, bloque, estados de oxidación comunes, configuración electrónica, estado físico de referencia, densidad, puntos de fusión/ebullición cuando proceda, peligrosidad y datos de visualización. La tabla periódica puede contener los 118 elementos como módulo de referencia; esto no significa que todos sean reactivos seleccionables en Unreal Chemist.
+3.2 Ácidos. Categoría de diseño: ácidos fuertes y débiles, hidrácidos y oxoácidos. Campos: fórmula, nombre, masa molar, concentración disponible, disociación aproximada, pKa cuando corresponda, compatibilidades, reacciones conocidas, indicadores afectados y riesgos. Ejemplos de catálogo para validación: HCl, H2SO4, HNO3, H3PO4, CH3COOH y H2CO3. No todos se deben atribuir al juego sin comprobación.
+3.3 Bases e hidróxidos. Categoría: hidróxidos alcalinos, alcalinotérreos y bases débiles. Ejemplos de prueba de software: NaOH, KOH, Ca(OH)2, Mg(OH)2 y NH3(aq). Datos: solubilidad, concentración, pH estimado, neutralización, precipitados posibles y condiciones.
+3.4 Sales. Separar sales solubles, poco solubles y escasamente solubles; incluir cationes/aniones, fórmula, estado físico, color, masa molar, solubilidad frente a temperatura y datos de llama si aplica. Ejemplos de validación: NaCl, KCl, CaCO3, CuSO4, AgNO3, BaCl2, Na2CO3, NaHCO3 y KI. Son ejemplos para una biblioteca de pruebas, no una lista confirmada de contenidos del juego.
+3.5 Metales y no metales. Crear entradas para metales alcalinos, alcalinotérreos, metales de transición, metaloides y no metales. Separar el elemento puro de su forma física (pieza, granalla, polvo) porque el área superficial cambia la reacción. Atributos: estado, forma, tamaño de partícula, oxidación superficial, reactividad cualitativa, densidad y compatibilidad.
+3.6 Óxidos, peróxidos y compuestos. Modelar óxidos metálicos/no metálicos, peróxidos, hidruros, carbonatos, bicarbonatos, sulfatos, nitratos, haluros, fosfatos y compuestos orgánicos sencillos cuando el catálogo lo requiera.
+3.7 Gases. Cada gas debe tener fórmula, estado, solubilidad, densidad relativa, inflamabilidad, toxicidad, color visual, condición de aparición, vida media visual y reacción de detección. La simulación debe distinguir gas producido, gas disuelto y burbujas visuales.
+3.8 Indicadores y reactivos analíticos. Crear registros para indicadores ácido-base y reactivos de identificación. Cada indicador necesita intervalo de viraje, colores en medio ácido/neutro/básico y transición interpolada. No usar un color fijo sin relación con el pH.
+3.9 Sustancias cotidianas y objetos. Si se desea ampliar el alcance, incorporar agua, aire, hielo, papel, madera, tiza y otros materiales como objetos de prueba. No deben tratarse automáticamente como sustancias puras: pueden ser mezclas y requieren un modelo distinto.
+4. Datos mínimos de cada sustancia
+Esquema de entidad. id estable; nombre en español e inglés; sinónimos; fórmula; tipo químico; masa molar; composición elemental; estado; color inicial; densidad; solubilidad por temperatura; puntos de cambio de fase; propiedades ácido-base; forma física; espectro/llama; inflamabilidad; peligros; fuentes; etiquetas de contenido; imágenes/materiales; reacciones asociadas; unidades y rango permitido.
+Formas físicas. Una sustancia puede tener presentaciones distintas: sólido compacto, granalla, polvo, cristal, líquido o disolución. No se debe convertir automáticamente toda sustancia en una misma malla 3D si el comportamiento depende de su forma.
+Cantidad y concentración. Guardar masa, volumen, concentración y unidad de manera dimensionalmente coherente. Evitar mezclar gramos, moles, mililitros y molaridad sin conversión. Si faltan datos, mostrar un valor de juego aproximado y marcarlo como tal.
+Trazabilidad. Cada propiedad debe registrar fuente, fecha, precisión, condiciones y estado de verificación. Esto permite diferenciar un dato científico validado de una aproximación de gameplay.
+5. Motor de reacciones químicas
+5.1 Modelo de reacción. Una reacción no debe ser solamente una combinación de nombres que activa una animación. Debe existir una regla con reactivos, cantidades o proporciones, condiciones, productos, ecuación balanceada, fase de productos, señales observables, duración, dependencias de temperatura y evidencia de validación.
+5.2 Campos de una regla. id; reactivos con coeficientes; productos con coeficientes; condiciones (temperatura, concentración, pH, disolvente, luz/catalizador si aplica); prioridad; tipo de reacción; ecuación molecular; ecuación iónica neta cuando proceda; rendimiento o conversión simplificada; señales visuales; gas; precipitado; cambio de color; calor; explicación; fuentes; confianza científica.
+5.3 Tipos de reacción. Síntesis; descomposición; desplazamiento simple; doble desplazamiento; neutralización; precipitación; oxidación-reducción; combustión; reacción ácido-carbonato con desprendimiento de gas; disolución; formación de complejos; reacciones dependientes de equilibrio. No todas se resuelven con reglas binarias.
+5.4 Resolución de colisiones. Cuando el usuario añade un reactivo, normalizar las especies, revisar reglas elegibles, calcular reactivo limitante en modo cuantitativo y seleccionar productos compatibles con condiciones. Si varias reacciones compiten, aplicar prioridad explícita o un modelo de equilibrio. Nunca elegir aleatoriamente un resultado sin avisar.
+5.5 Conservación. El modo educativo debe conservar átomos y carga en las ecuaciones. Si se usa una aproximación visual no estequiométrica, identificarla como modo simplificado. Un validador debe comprobar balance de elementos y carga antes de publicar cada regla.
+5.6 Cantidad limitada. Calcular moles iniciales a partir de masa/volumen/concentración. Determinar reactivo limitante y exceso. La masa de productos no puede superar los límites de conservación. Si no hay datos fiables, usar una regla cualitativa y no fingir precisión experimental.
+5.7 Equilibrio y cinética. Para la primera versión se puede usar un modelo didáctico por etapas: inmediata, lenta o dependiente de temperatura. Para mayor rigor, añadir constantes de equilibrio y velocidades de reacción cuando existan datos confiables. La velocidad temporal afecta la animación y el progreso simulado.
+5.8 Resultado sin reacción. Debe existir el resultado “sin reacción observable bajo estas condiciones”, junto con una explicación breve. No toda mezcla de dos sustancias produce una reacción química visible.
+6. Efectos visuales y sistema de observación
+Líquidos. Color, transparencia, opacidad, nivel, menisco, mezcla gradual, turbulencia y cambio de color. El color debe estar ligado al estado de la simulación, no únicamente al nombre de los reactivos.
+Precipitados. Crear partículas que aparecen, crecen, agregan y sedimentan. Registrar color y aspecto del sólido, así como solubilidad dependiente de temperatura cuando existan datos.
+Gases. Burbujas, efervescencia, velocidad de burbujeo, acumulación visual y desaparición. Si se activa ignición, la acción debe requerir una especie gaseosa compatible y una regla explícita.
+Calor. Mostrar aumento/disminución de temperatura y, opcionalmente, señal visual de exotermia/endotermia. No presentar como medida experimental exacta un valor calculado con un modelo de juego.
+Llama y emisión. Definir color, intensidad, duración y transición; diferenciar ensayo de llama de combustión química. En emisión espectral, vincular líneas/color a la especie y representar el espectro como visualización educativa.
+Estados finales. El resultado debe registrar composición aproximada, precipitado, gases, pH estimado, temperatura, señales observadas, ecuación y explicación. Botones: repetir, limpiar, guardar experimento y consultar teoría.
+7. Herramientas y recipientes: lista de requisitos para inspeccionar
+Recipiente de reacción. Vaso o recipiente principal con volumen máximo, nivel de llenado, sustancias presentes y animación. Verificar en la app cuántos recipientes pueden coexistir y si se pueden transferir mezclas entre ellos.
+Dosificación. Selector de sustancia, cantidad, unidad y concentración; control para añadir; validación de límites; historial de adiciones.
+Control térmico. Calentamiento, temperatura de referencia, respuesta temporal, enfriamiento y límite visual. Confirmar qué aparatos se muestran realmente en la versión.
+Herramientas analíticas. Lectura de pH, indicadores, pruebas de llama, consulta de tabla periódica, balanceador de ecuaciones y posibles juegos de titulación/análisis de sales.
+Utensilios adicionales. No se puede afirmar que el juego incluya mortero, espátula, pipeta, bureta, soporte, pinzas, mechero o múltiples vasos sin verificarlo. Son elementos razonables para una implementación equivalente/ampliada y deben marcarse como propuestas hasta comprobarlos.
+Interacciones. Seleccionar; añadir; quitar si la app lo permite; calentar; enfriar; encender gas; avanzar/pausar tiempo; medir; reiniciar; consultar explicación. Documentar para cada control el estado inicial, acción, respuesta visual, restricciones y error posible.
+8. Tabla periódica interactiva
+Vista general. Tabla ordenada por número atómico; grupos y períodos; filtros por tipo; selección de elemento; ficha con símbolo, nombre, número atómico, masa y propiedades.
+Vista 3D y subpaneles. La promoción menciona órbitas electrónicas, estructuras cristalinas y espectros de emisión. Especificar cámara/rotación, zoom, leyenda, modelo de capas y ficha de datos. El modelo de Bohr debe etiquetarse como representación pedagógica, no como descripción cuántica completa.
+Interacciones. Tocar elemento para abrir ficha; seleccionar propiedad; comparar elementos; buscar por símbolo/nombre; regresar a tabla sin perder el estado.
+Calidad científica. Usar fuentes científicas identificables, unidades normalizadas, estados de oxidación contextualizados y distinción entre valor estándar y condición específica.
+9. Herramientas educativas y modos de juego
+Balanceador de ecuaciones. Entrada de ecuación, análisis de símbolos, balanceo con coeficientes enteros mínimos, tabla de conteo de átomos, comprobación de carga cuando aplique y explicación del resultado. Debe rechazar fórmulas mal formadas.
+Titulación. Si se reproduce el modo promocionado: bureta/volumen añadido, concentración conocida, analito, curva de pH, indicador, punto de equivalencia, registro de lecturas y evaluación. Verificar el flujo exacto en la versión real.
+Análisis de sales. Si está presente: muestra desconocida, pruebas seleccionables, observaciones y deducción gradual del ion. La lógica debe tener una tabla de evidencias, no asignar la respuesta arbitrariamente.
+Modo libre. Sin objetivos ni penalizaciones: escoger reactivos y explorar las reacciones admitidas.
+Retos. Objetivo observable, sustancias permitidas, pasos o puntuación, límite temporal opcional, retroalimentación, explicación posterior y opción de reintentar.
+Solucionador químico. Definir con precisión si resuelve balanceo, predicción, estequiometría u otras preguntas. No afirmar que el resultado es “preciso” si la función no fue validada. Mostrar método, supuestos y límites.
+10. Interfaz, navegación y estados
+Pantallas sugeridas. Inicio; laboratorio; selector de sustancias; detalle de sustancia; panel de cantidad/concentración; observación de reacción; medidor de pH; calentamiento/llama; tabla periódica; balanceador; juegos; ayuda y ajustes.
+Jerarquía de interacción. La zona de reacción debe ser el foco visual. El catálogo debe permitir buscar y filtrar; las variables deben estar a mano; la explicación debe abrirse sin tapar el recipiente. En móvil, usar paneles que se adapten a pantallas estrechas.
+Estados obligatorios. Vacío; reactivo seleccionado; mezcla lista; reacción en curso; resultado estable; sin reacción; error de entrada; límite de cantidad; simulación pausada; experimento guardado.
+Accesibilidad. Contraste suficiente, texto escalable, iconos con etiquetas, no depender solo del color, soporte de teclado en escritorio, unidades visibles y mensajes de error comprensibles.
+Localización. La ficha de iOS lista inglés como idioma. Una implementación nueva debería soportar español e inglés, manteniendo fórmulas y símbolos químicos universales.
+11. Arquitectura técnica recomendada
+Separación por capas. UI/entrada; estado de laboratorio; catálogo químico; motor de reglas; cálculo cuantitativo; simulación visual; contenido educativo; persistencia; analítica y pruebas. Evitar que las animaciones contengan la lógica química.
+Entidades principales. Chemical; ChemicalForm; Mixture; MixtureComponent; ReactionRule; ReactionEvent; Observation; Indicator; Element; Experiment; Tool; Challenge; SourceRecord.
+Estado de mezcla. Lista de componentes, moles o cantidad equivalente, concentración, volumen, temperatura, pH estimado, fase, precipitados, gases, reacciones ya disparadas e historial.
+Motor basado en datos. Mantener las sustancias y reacciones en JSON/SQLite o una base de datos equivalente, validadas por esquema. Añadir una regla nueva no debería exigir modificar el código central.
+Motor visual. Las señales químicas producen eventos: color_changed, precipitate_formed, gas_released, temperature_changed, flame_emission, pH_changed. La UI escucha esos eventos y actualiza animaciones.
+Guardado. Guardar experimento con lista de reactivos, cantidades, condiciones, versión de reglas, resultado y fecha. Poder reabrirlo y reproducir el mismo resultado.
+Versionado. Cada regla y dato debe tener versión. Si cambia una ecuación o una propiedad, los experimentos guardados deben poder indicar qué versión los produjo.
+12. Pseudoflujo de una mezcla
+Paso 1. El usuario selecciona sustancia A y define cantidad/concentración.
+Paso 2. El sistema valida unidades y añade A al recipiente.
+Paso 3. El usuario añade sustancia B y define sus parámetros.
+Paso 4. El motor normaliza las especies y busca reglas compatibles con los reactivos y las condiciones.
+Paso 5. El motor calcula cantidades disponibles, reactivo limitante y productos si hay datos suficientes.
+Paso 6. Se emiten eventos visuales: cambio de color, precipitado, gas, calor, pH o ausencia de cambio observable.
+Paso 7. La simulación progresa según el reloj virtual y la velocidad elegida.
+Paso 8. El panel final presenta observaciones, ecuación, explicación, supuestos y nivel de confianza.
+Paso 9. El usuario puede medir, cambiar temperatura, encender un gas compatible, guardar, limpiar o repetir.
+13. Catálogo de pruebas químicas para validar el motor
+Importante. Los siguientes son ejemplos didácticos de pruebas de software basadas en química general. No son afirmaciones de que estas recetas exactas estén todas incluidas en Unreal Chemist. Las reacciones peligrosas deben permanecer en un entorno virtual y no acompañarse de instrucciones de ejecución física.
+Neutralización. Ácido fuerte + base fuerte → sal + agua. Validar balance, consumo de reactivos y cambio de pH.
+Precipitación. Dos disoluciones iónicas compatibles → sólido poco soluble. Validar regla de solubilidad, formación del precipitado y efecto de temperatura solo cuando existan datos.
+Ácido y carbonato. Ácido + carbonato/bicarbonato → sal, agua y dióxido de carbono en condiciones apropiadas. Validar burbujas/gas y balance de ecuación.
+Metal y ácido. Ciertos metales con determinados ácidos pueden liberar hidrógeno; el resultado depende de metal, ácido, concentración y condiciones. No generalizar a todos los metales ni todos los ácidos.
+Desplazamiento. Metal más reactivo puede desplazar a otro metal de una disolución de sus iones si la reacción es favorable. Validar serie de reactividad y estado de oxidación.
+Ensayo de llama. Asignar color de emisión a especies y condiciones específicas. El resultado visual es una representación pedagógica, no una identificación analítica infalible.
+Disolución. Disolver una sal no equivale siempre a una reacción química nueva. El motor debe poder actualizar concentración y estado sin inventar productos.
+Sin cambio visible. Dos sustancias pueden coexistir sin una reacción observable bajo las condiciones del simulador. Este caso debe formar parte de la batería de pruebas.
+14. Especificación de datos de ejemplo
+Ejemplo de sustancia. id: sodium_chloride; nombre: cloruro de sodio; fórmula: NaCl; clase: sal iónica; masa molar; estado de referencia; solubilidad por temperatura; propiedades visuales; ensayo de llama cuando proceda; reacciones relacionadas; fuente y nivel de confianza.
+Ejemplo de regla. id: acid_base_neutralization_general; tipo: neutralización; reactivos: ácido y base identificados; condiciones: disolución acuosa; productos: sal compatible y agua; ecuación específica según las especies; observables: variación de pH y posible cambio térmico; explicación; advertencias de simplificación.
+Ejemplo de observación. timestamp_simulado; temperatura; pH; color; turbidez; precipitado; volumen de gas visual; intensidad de burbujeo; fase; nota explicativa; medición real o estimada.
+Validación de esquema. Rechazar registros sin fórmula, ID estable, unidades, condiciones o fuente. Marcar como incompleto cualquier dato desconocido; no sustituir silenciosamente valores ausentes por cero.
+15. Pruebas de aceptación
+Catálogo. Buscar por nombre, símbolo, fórmula y sinónimo; filtrar por categoría; mostrar detalle correcto; no duplicar IDs.
+Cantidades. Cambiar masa, volumen y concentración; verificar conversiones; impedir valores negativos y cantidades imposibles.
+Reacciones. Cada regla debe pasar validación de balance; probar reactivo limitante; probar condiciones no satisfechas; probar resultado sin reacción.
+Temperatura. Modificar temperatura y comprobar que solo cambien las reglas/propiedades dependientes de ella.
+Tiempo. Pausar, ralentizar y acelerar; comprobar que el estado final no cambia solo por un error de reloj.
+pH. Comprobar que la lectura se actualice y que el indicador corresponda al intervalo de viraje.
+Precipitado. Comprobar aparición, sedimentación, disolución si procede y persistencia del sólido en el estado final.
+Ignición. Permitir solo cuando el estado de simulación contenga un gas compatible; evitar disparos duplicados al pulsar varias veces.
+Persistencia. Guardar y reabrir el experimento sin perder reactivos, cantidades, condiciones ni resultado.
+Ciencia. Revisión por docente o químico de ecuaciones, solubilidad, pH, llama y explicaciones antes de publicar.
+16. Plan de desarrollo por fases
+Fase 1 — prototipo. Interfaz de laboratorio, catálogo reducido y validado, mezcla de dos sustancias, reglas deterministas, cambios visuales y reinicio.
+Fase 2 — química cuantitativa. Unidades, concentraciones, moles, reactivo limitante, balanceo y reglas de precipitación/neutralización.
+Fase 3 — instrumentos. Temperatura, tiempo, pH, indicadores, pruebas de llama y gases.
+Fase 4 — biblioteca amplia. Importar/validar sustancias, solubilidad dependiente de temperatura, más reacciones y fuentes científicas.
+Fase 5 — educación. Tabla periódica 3D, retos, titulación, análisis de sales, solucionador y explicación de errores.
+Fase 6 — fidelidad. Comparar cada pantalla y acción con la aplicación real, completar la matriz de observación, revisar rendimiento móvil y ejecutar regresiones.
+17. Protocolo para lograr fidelidad real al juego
+Captura de evidencia. En la versión concreta instalada, registrar vídeo o capturas de cada pantalla, catálogo, filtros, selector, controles, recipientes, botones, mensajes, animaciones y estados finales. Anotar versión, dispositivo, idioma y si la función está bloqueada por pago.
+Inventario exhaustivo. Recorrer el catálogo completo y registrar nombre exacto, fórmula, categoría, forma física y disponibilidad. No deducir el catálogo completo a partir de una captura promocional.
+Matriz de combinaciones. Para cada sustancia, probar combinaciones con reactivos relevantes; registrar condiciones, resultado, ecuación que muestra el juego, cambio visual y comportamiento con cantidades distintas. Evitar declarar agotada la matriz hasta registrar cobertura.
+Control de variables. Repetir la misma combinación a distintas cantidades, concentraciones, temperaturas y velocidades temporales. Así se identifica qué variables alteran el resultado y cuáles afectan solo la animación.
+Comparación visual. Registrar color inicial/final, tiempo hasta el cambio, burbujeo, cantidad aparente de precipitado, intensidad de llama, ubicación de controles y disposición de paneles.
+Resultado de la auditoría. Crear una tabla con: característica; evidencia; paso para reproducirla; resultado observado; estado (confirmado/no confirmado/no disponible); requisito para el clon.
+18. Consideraciones legales, científicas y de seguridad
+Implementación independiente. Es posible estudiar comportamientos observables y crear un producto de propósito similar. No copiar código, imágenes, iconos, textos, marca, recursos 3D ni pantallas protegidas sin permiso. Diseñar identidad visual y contenido propios.
+Precisión científica. La ficha de la aplicación reconoce que algunas reacciones pueden ser teóricas y que no todas han sido verificadas físicamente. El clon debe etiquetar las aproximaciones, no vender todas las simulaciones como exactas.
+Seguridad. Algunas combinaciones químicas son peligrosas en la vida real. Mantener la experiencia como simulación virtual, mostrar advertencias cuando proceda y no convertir animaciones de juego en una guía práctica para producir sustancias peligrosas.
+Licencias de datos. Verificar permisos de bases de datos, imágenes, espectros y recursos científicos. Guardar la procedencia de cada dato.
+19. Lista maestra de entregables para el equipo
+Entregables. 1) Inventario verificado de sustancias; 2) base de datos de propiedades; 3) catálogo de reacciones balanceadas; 4) matriz de resultados observados en el original; 5) prototipo de laboratorio; 6) motor de reglas; 7) sistema de cantidades/concentraciones; 8) simulación visual; 9) temperatura/tiempo/pH; 10) tabla periódica; 11) módulos educativos confirmados; 12) suite de pruebas; 13) revisión científica; 14) auditoría de rendimiento y accesibilidad.
+Criterio de finalización. No declarar “100 % igual” hasta que cada función observada tenga un requisito, una implementación, una prueba repetible y evidencia de comparación. La lista pública de funciones permite empezar, pero la precisión milimétrica requiere inspección práctica de la versión que se quiere reproducir.
+20. Fuentes públicas consultadas
+Fuente oficial de PixelMiller. https://www.pixelmiller.com/unrealchemist — describe más de 170 sustancias, más de 800 simulaciones, mezcla, llama, calentamiento, control de cantidad/concentración, temperatura, tiempo, pH, solubilidad e ignición de gases.
+Ficha de Google Play. https://play.google.com/store/apps/details?id=com.PixelMiller.UnrealChemist — descripción de la app, funciones anunciadas, fecha de actualización mostrada y advertencia sobre reacciones no verificadas físicamente.
+Ficha de App Store. https://apps.apple.com/us/app/unreal-chemist/id1597689215 — descripción alternativa, herramientas y funciones anunciadas; las cifras pueden diferir por versión o ficha.
+Nota metodológica. Las fuentes promocionales describen capacidades, no la implementación interna ni un listado completo de cada reactivo y cada resultado. Los catálogos de ejemplo de este informe son una propuesta de diseño y una batería de pruebas, no una extracción del inventario privado del juego.
+Anexo A. Plantilla para inventario real
+ID
+Nombre exacto
+Fórmula
+Categoría
+Forma física
+Reacciones observadas
+Estado de verificación
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Anexo B. Plantilla para cada reacción
+Campo
+Valor por registrar
+ID de regla
+ 
+Reactivos y cantidades
+ 
+Condiciones iniciales
+ 
+Ecuación mostrada por el juego
+ 
+Productos/estado final
+ 
+Color / precipitado / gas / calor
+ 
+Tiempo hasta el resultado
+ 
+pH antes/después
+ 
+Fuente científica
+ 
+Captura o vídeo de evidencia
+ 
+Notas y nivel de confianza
+ 
+

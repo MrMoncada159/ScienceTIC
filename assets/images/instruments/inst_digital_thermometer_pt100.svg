@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 400" width="180" height="400">
+  <!-- Cabezal digital -->
+  <rect x="40" y="30" width="100" height="80" rx="8" fill="#F5D033" stroke="#1C1B18" stroke-width="3"/>
+  <rect x="55" y="45" width="70" height="30" fill="#12092B" stroke="#1C1B18" stroke-width="2"/>
+  <text x="90" y="66" text-anchor="middle" font-family="'Courier New', monospace" font-size="15" font-weight="700" fill="#00F0FF">25.0°C</text>
+  <!-- Vástago sonda -->
+  <rect x="85" y="110" width="10" height="260" fill="#F4EFE6" stroke="#1C1B18" stroke-width="2"/>
+  <path d="M85 370 L95 370 L90 390 Z" fill="#E03C31" stroke="#1C1B18" stroke-width="2"/>
+</svg>

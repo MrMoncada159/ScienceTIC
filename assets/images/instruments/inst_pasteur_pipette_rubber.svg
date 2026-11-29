@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 350" width="120" height="350">
+  <!-- Pera de goma bermellón -->
+  <ellipse cx="60" cy="50" rx="30" ry="40" fill="#E03C31" stroke="#1C1B18" stroke-width="3"/>
+  <rect x="52" y="85" width="16" height="15" fill="#E03C31" stroke="#1C1B18" stroke-width="2"/>
+  <!-- Tubo vidrio y capilar -->
+  <rect x="54" y="100" width="12" height="160" fill="#8AB8CE" fill-opacity="0.3" stroke="#1C1B18" stroke-width="2"/>
+  <path d="M54 260 L58 330 L62 330 L66 260 Z" fill="#8AB8CE" fill-opacity="0.3" stroke="#1C1B18" stroke-width="1.8"/>
+</svg>

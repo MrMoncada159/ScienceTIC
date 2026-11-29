@@ -1,0 +1,50 @@
+{
+  "name": "ScienceTIC — Simulador de Laboratorio Químico",
+  "short_name": "ScienceTIC",
+  "description": "Simulador Educativo de Laboratorio Químico y Bioquímico con estética Neo-Vintage Arcade Ink y química determinista basada en datos.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#12092B",
+  "theme_color": "#1C1B18",
+  "lang": "es",
+  "dir": "ltr",
+  "categories": [
+    "education",
+    "science",
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "./assets/icons/pwa/icon-64x64.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/pwa/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/pwa/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/pwa/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./assets/icons/pwa/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

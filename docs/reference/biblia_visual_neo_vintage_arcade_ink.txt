@@ -1,0 +1,95 @@
+﻿
+El concepto visual para este proyecto se define bajo el nombre técnico "Neo-Vintage Arcade Ink". El objetivo de esta Biblia de Dirección de Arte es fusionar tres mundos aparentemente opuestos sin que compitan entre sí: la economía expresiva y el trazo tembloroso de Peanuts (Charles Schulz), la fluidez anatómica de los dibujos animados de los años 30 (Rubber Hose) y la vibrante energía sintética del Retro Arcade de los años 80. 
+La regla de oro para el equipo de arte es: Los personajes y objetos interactivos viven en los años 30/50 (papel y tinta), mientras que el mundo, la iluminación, la interfaz (UI) y los efectos visuales (VFX) viven en una máquina arcade de los años 80.
+
+1. Anatomía y Construcción de Personajes (Fusión Peanuts + Años 30)
+El diseño de personajes debe combinar la estructura cabezona e infantil de las tiras cómicas con la elasticidad surrealista de la animación clásica. 
+
+Proporciones Canónicas (Escala de 2.5 Cabezas):
+
+Cabeza: Representa el 45% de la altura total del personaje. Debe construirse sobre un círculo casi perfecto o una forma de "frijol" redondeado horizontalmente (como Charlie Brown o Snoopy). 
+Torso: Representa el 25% de la altura. Forma de gota de agua o cilindro corto, a menudo cubierto por ropa con patrones geométricos simples (como el zigzag clásico o rayas horizontales). 
+Extremidades: Representan el 30% restante. Aquí entra de lleno el estilo años 30: brazos y piernas son "mangueras de goma" (rubber hose), es decir, tubos continuos de grosor constante (8 px en resolución 1080p) sin articulaciones angulares (prohibido dibujar codos o rodillas puntiagudas; todo se dobla en curvas suaves tipo "C" o "S"). 
+Reglas Faciales (La Ley delContraste):
+
+Ojos (Híbrido): En estado de reposo o neutral, los ojos pueden ser los clásicos puntos ovalados pequeños de Peanuts. Al reaccionar, atacar o recibir daño, se transforman instantáneamente en ojos estilo años 30: grandes óvalos verticales negros con un recorte triangular lateral (pie-cut eyes). 
+Nariz y Orejas: Nariz en forma de "C" invertida o botón simple. Las orejas se sitúan bajas (a la altura de la boca) con un único trazo curvo interno en forma de "6" o "C". 
+Manos y Pies:
+
+Guantes Obligatorios: Todo personaje humano o antropomórfico lleva guantes blancos gruesos de 4 dedos con 3 líneas negras de costura en el dorso, o bien manos simplificadas sin guantes pero con dedos regordetes si el personaje es estrictamente estilo Peanuts. 
+Calzado: Zapatos desproporcionadamente grandes y redondeados (estilo saddle shoes o botas pesadas de los años 30) que anclan visualmente al personaje al suelo. 
+2. Entintado, Línea y Textura (El Toque Schulz)
+El mayor error al imitar este estilo es usar vectores limpios y perfectos. La línea debe sentirse humana, nerviosa y física.
+Elemento
+Especificación Técnica de Pincel (Base 1080p)
+Regla de Aplicación
+Contorno Exterior (Personajes)
+6 px a 9 px (Dinámico por presión). Textura de plumilla Esterbrook Radio #914.
+Debe tener un jitter (temblor orgánico) del 8% al 12% para imitar el pulso de Charles Schulz. Nunca usar estabilizador al 100%. 
+Detalles Internos y Expresiones
+3 px a 4 px. Misma textura de plumilla, menor opacidad en los extremos (taper).
+Usado para arrugas de ropa, líneas de sonrisa, costuras de guantes y cabello suelto. 
+Sombreado de Tinta (Crosshatching)
+2 px, espaciado paralelo irregular.
+Las sombras internas de los objetos y el suelo no usan degradados suaves; usan achurado manual de líneas paralelas o cruzadas (como el montículo de tierra en la portada de POW!). 
+Líneas de Escenario / Arcade
+5 px constantes (Vector limpio sin temblor) con efecto de resplandor (* Outer Glow*).
+Exclusivo para plataformas digitales, rejillas láser (grids) y elementos mecánicos del arcade. 
+3. Paleta Cromática e Iluminación (Choque Papel vs. Neón)
+El secreto visual de este juego radica en no mezclar las paletas de forma caótica, sino asignarlas por capas de profundidad y función.
+
+A. Paleta "Papel de Cómic" (Personajes y Objetos Físicos)
+Colores planos, ligeramente cálidos y desaturados, simulando impresión offset sobre papel periódico viejo. 
+
+Tinta Negra (Nunca #000000 puro): Carbón cálido #1C1B18. 
+Blanco Base (Guantes, ojos, pelaje de Snoopy): Crema papel antiguo #F4EFE6. 
+Amarillo Charlie: Mostaza cálido #F5D033. 
+Rojo Caseta / Gorra: Bermellón impreso #E03C31. 
+Azul Celeste / Manta: Azul pastel sucio #8AB8CE. 
+Verde Césped Cómic: Verde hoja retro #74B743. 
+B. Paleta "Gabinete Arcade 1984" (Fondos, Entorno y UI)
+Colores hipersaturados y oscuros que hacen que los personajes en tonos crema "salten" de la pantalla por contraste directo. 
+
+Vacío Espacial (Fondo base): Violeta abisal #12092B degradando a Azul noche #1F1147. 
+Neón Primario (Rejillas y bordes): Magenta eléctrico #FF1E8E y Cian láser #00F0FF. 
+Acentos de Energía / Peligro: Naranja sintético #FF6B00 y Amarillo láser #FFEE00. 
+C. Regla de Sombreado e Iluminación (Cel-Shading de 2 Tonos + Rim Light)
+Desplazamiento de Color (Off-Register Print): El relleno de color plano de los personajes debe estar desplazado intencionalmente 2 o 3 píxeles hacia la derecha/abajo respecto a la línea negra de contorno en ciertas zonas, dejando ver un filo de color crema #F4EFE6 (simulando el error de imprenta de los cómics antiguos). 
+Luz de Borde (Arcade Rim Light): Aunque el personaje esté coloreado con tonos planos de papel, debe recibir un borde de luz dura (100% opacidad, sin difuminar, grosor 4 px) en color Cian #00F0FF o Magenta #FF1E8E en el lado expuesto a las luces del escenario arcade. 
+Textura Halftone (Semitono): Las sombras en superficies grandes (como máquinas arcade, muros o jefes finales) deben resolverse con tramas de puntos Ben-Day a un ángulo de 45 grados, donde los puntos crecen de tamaño en la zona más oscura. 
+4. Diseño de Escenarios y Arquitectura de Niveles
+Cada nivel debe estructurarse en 4 planos de profundidad (Parallax) claramente diferenciados por su técnica artística:
+
+Fondo Lejano (Skybox Arcade): Espacio profundo oscuro (#12092B) con estrellas geométricas de 4 puntas, nebulosas hechas con tramas de puntos semitono (halftone) y siluetas de montañas o edificios trazados únicamente con líneas vectoriales brillantes (wireframe estilo años 80). 
+Fondo Medio (Perspectiva Synthwave): Una cuadrícula (grid) en perspectiva cónica perfecta con líneas magenta/violeta brillantes que se mueve sincronizada con la cámara. Sobre esta cuadrícula pueden aparecer elementos gigantes de utilería (como máquinas arcade colosales, vasos de refresco o rebanadas de pizza flotantes dibujadas con contornos gruesos y colores neón). 
+Plano de Juego (Plataformas de Papel): El suelo que pisan los personajes NO es digital; parece recortado de una tira cómica y pegado sobre el mundo arcade. Tierra con achurado de tinta negra, ladrillos dibujados con trazos sueltos (como la pared del calendario de adviento), césped con pequeñas líneas verticales en "V" y bordes gruesos entintados. 
+Primer Plano (Marco / Viñeta): Elementos desenfocados o siluetas oscuras con textura de grano de película de los años 30 (manchas de celuloide y viñeteado oscuro del 15% en las esquinas de la pantalla). 
+5. Animación y Efectos Visuales (VFX)
+La animación debe rechazar la interpolación fluida moderna (nada de tweening suave a 60 fps para los personajes) en favor del encanto artesanal.
+
+Framerate de Personajes: Animación estrictamente a doces (12 FPS).
+
+Hervor de Línea (Line Boil): Incluso cuando un personaje está completamente quieto (Idle), el sprite debe alternar en bucle entre 3 dibujos ligeramente calcados cada 0.1 segundos. El contorno debe "vibrar" constantemente en pantalla.
+Ritmo de Rebote (30's Bounce): El ciclo de Idle consiste en las rodillas doblándose rítmicamente como muelles al compás de la música, mientras los brazos oscilan como péndulos. 
+Física de Impacto y Movimiento (Smears):
+
+Al recibir un golpe o saltar, se aplican las leyes de Peanuts: el personaje puede dar un giro brusco en el aire perdiendo literalmente los zapatos, la gorra o los calcetines (que vuelven a su cuerpo mágicamente en el siguiente fotograma). 
+Las líneas cinéticas de velocidad (rayas rectas paralelas detrás del personaje o curvas alrededor de los pies al correr) se dibujan con tinta negra opaca y bordes blancos. 
+VFX Híbridos (Tinta + Píxel):
+
+Impactos Físicos: Nubes de polvo blancas dibujadas a mano con trazos de pluma y onomatopeyas gigantes que aparecen físicamente en la pantalla ("POW!", "BAM!", "ZAP!") con letras amarillas rellenas, borde negro grueso e irregular, e inclinación dramática. 
+Proyectiles y Magia Arcade: Los disparos láser, explosiones de enemigos o coleccionables se renderizan en Pixel Art puro (escalado x4, sin filtro bilineal) o vectores neón con Aberración Cromática (desfase de canales Rojo y Cian de 4 px). 
+6. Interfaz de Usuario (HUD / UI) y Post-Procesado
+La interfaz es el puente definitivo entre el jugador, la máquina recreativa y la tira cómica.
+
+Estructura del HUD:
+
+Marcadores de Puntuación y Tiempo: Ubicados en la parte superior central y derecha. Tipografía Pixel Art de matriz de puntos (como los letreros de "START GAME" / "GAME OVER" en amarillo #FFEE00 o texto blanco con desfase RGB tipo glitch). 
+Retrato de Estado del Jugador (Esquina Superior Izquierda): En lugar de una barra de vida estándar, el personaje aparece asomado dentro de un marco cuadrado que simula una viñeta de periódico o ventana (exactamente como las ventanas de Spike, Olaf y Snoopy en la primera imagen de referencia), con una plaquita inferior con su nombre en tipografía palo seco (sans-serif) condensada e irregular. A medida que pierde vida, la expresión dentro de la ventana cambia de una sonrisa años 30 a una cara mareada con garabatos negros encima de la cabeza. 
+Stack de Shaders de Post-Procesado (En el motor de juego):
+
+Textura de Papel Superpuesta: Una capa en modo Multiply al 8% de opacidad con textura de papel halftone amarillento que afecta únicamente a las capas de los personajes y plataformas. 
+Filtro CRT Sutil: Líneas de escaneo (scanlines) horizontales al 5% de opacidad en toda la pantalla y una ligerísima curvatura de lente en los bordes extremos (2% de distorsión de barril) para dar la sensación de estar mirando dentro del monitor de las máquinas arcade de referencia. 
+Bloom Selectivo: Activado exclusivamente para los colores con brillo superior al 85% en la paleta neón, haciendo que los laseres y letreros iluminen suavemente los contornos de tinta negra de los personajes cuando pasan cerca. 
+Para dejar la documentación lista para producción inmediata: ¿qué género o vista de cámara tendrá el juego (ej. plataformas 2D side-scroller, beat 'em up con profundidad, o top-down shooter)? Con ese dato puedo entregarte las medidas exactas de la grilla de sprites (sprite sheets) y la proporción de cámara.
+

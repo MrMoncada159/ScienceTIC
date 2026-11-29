@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 380" width="100" height="380">
+  <!-- Espátula plana -->
+  <path d="M44 30 L56 30 L54 160 L46 160 Z" fill="#8AB8CE" stroke="#1C1B18" stroke-width="2"/>
+  <!-- Mango central -->
+  <rect x="42" y="160" width="16" height="100" fill="#F4EFE6" stroke="#1C1B18" stroke-width="3"/>
+  <!-- Cuchara acanalada -->
+  <path d="M46 260 L54 260 L58 350 A10 10 0 0 1 42 350 Z" fill="#8AB8CE" stroke="#1C1B18" stroke-width="2"/>
+</svg>

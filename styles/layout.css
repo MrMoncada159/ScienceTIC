@@ -1,0 +1,249 @@
+/**
+ * LAB QUEST 2.5D — Responsive Shell Layout (Desktop & Mobile)
+ * Garantiza 0 desbordamiento horizontal tanto en móvil (390x844) como en escritorio (1280x800+).
+ */
+
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-anchor: none;
+}
+
+/* === Cabecera Arcade HUD === */
+.app-header {
+  background: linear-gradient(180deg, var(--arcade-surface) 0%, var(--arcade-night) 100%);
+  border-bottom: 3px solid var(--neon-cyan);
+  box-shadow: 0 4px 0 var(--ink-black);
+  padding: var(--space-2) var(--space-4);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  width: 100%;
+}
+
+.header-inner {
+  max-width: 1380px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.brand-emblem {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  background: var(--paper-cream);
+  color: var(--ink-black);
+  border: 3px solid var(--ink-black);
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 var(--neon-magenta);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-arcade);
+  font-weight: 900;
+  font-size: 1.1rem;
+}
+
+.brand-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.brand-title {
+  font-family: var(--font-arcade);
+  font-size: var(--text-lg);
+  color: var(--neon-yellow);
+  text-shadow: 2px 2px 0 var(--ink-black), -1px -1px 0 var(--neon-magenta);
+  overflow-wrap: anywhere;
+}
+
+.brand-subtitle {
+  font-size: var(--text-xs);
+  color: var(--text-muted-on-dark);
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.hud-telemetry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* === Barra de Navegación Principal === */
+.app-nav {
+  background: var(--arcade-surface);
+  border-bottom: 3px solid var(--ink-black);
+  padding: var(--space-2) var(--space-3);
+  width: 100%;
+}
+
+.nav-list {
+  max-width: 1360px;
+  margin: 0 auto;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+/* === Contenedor Principal de Vista === */
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Rejillas adaptables con minmax(0, 1fr) para impedir expansión horizontal */
+.grid-2col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.grid-3col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.lab-workbench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+  min-width: 0;
+}
+
+/* === Pie de página de Estado y Trazabilidad === */
+.app-footer {
+  background: var(--arcade-night);
+  border-top: 2px solid var(--arcade-surface-alt);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-muted-on-dark);
+  width: 100%;
+}
+
+.footer-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* === Media Queries: Tablet y Escritorio === */
+@media (min-width: 640px) {
+  .app-main {
+    padding: var(--space-4);
+  }
+
+  .nav-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .grid-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-3col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .nav-list {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .app-header {
+    position: static;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  #col-canvas-center {
+    order: -1;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1179px) {
+  .lab-workbench-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+
+  #col-vessel-right {
+    grid-column: 1 / -1;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    align-items: start;
+  }
+}
+
+@media (min-width: 1180px) {
+  .lab-workbench-grid {
+    grid-template-columns: minmax(285px, 3.8fr) minmax(410px, 5.2fr) minmax(265px, 3fr);
+  }
+}
+
+/* === Contenedor de prueba / vista móvil forzada (390px) === */
+[data-viewport="mobile"] .app-header {
+  position: static;
+  padding: var(--space-2) var(--space-3);
+}
+
+[data-viewport="mobile"] .app-main {
+  padding: var(--space-3);
+}
+
+[data-viewport="mobile"] .nav-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+[data-viewport="mobile"] .grid-2col,
+[data-viewport="mobile"] .grid-3col,
+[data-viewport="mobile"] .lab-workbench-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-viewport="mobile"] #col-canvas-center {
+  order: -1;
+}
+
+[data-viewport="mobile"] #col-vessel-right {
+  grid-column: auto;
+  display: flex !important;
+  flex-direction: column;
+}
