@@ -1,0 +1,20 @@
+{
+  "name": "sciencetic-lab",
+  "version": "1.1.0",
+  "description": "ScienceTIC 2.5D — Laboratorio Virtual Interactivo de Química con PostgreSQL Multi-Dispositivo",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server/app.js",
+    "db:export": "python scripts/export_database_sql.py",
+    "test:build": "python scripts/check_build.py"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "pg": "^8.16.0"
+  }
+}

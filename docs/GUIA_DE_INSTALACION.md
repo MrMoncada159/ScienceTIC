@@ -81,7 +81,21 @@ El archivo `database/schema_y_datos.sql` contiene el esquema completo (DDL con c
 
 ---
 
-## 5. Comandos de Verificación y Pruebas
+## 5. Despliegue en Vercel con PostgreSQL Compartido Multi-Dispositivo
+
+Para que cualquier dispositivo (PC, tablet o teléfono) comparta usuarios, experimentos guardados, intentos pedagógicos y cuestionarios creados por docentes en tiempo real:
+
+1. Crea una base de datos PostgreSQL gratuita en **Neon** (https://neon.tech), **Supabase** o **Vercel Postgres** y copia la cadena de conexión (`DATABASE_URL` / `POSTGRES_URL`).
+2. Importa el repositorio en **Vercel** (Framework Preset: *Other* — ya incluye `vercel.json`, `package.json` y `api/index.js`).
+3. En **Vercel > Project Settings > Environment Variables**, agrega:
+   - `DATABASE_URL` = tu URI de PostgreSQL en la nube (`postgresql://...`).
+   - `GEMINI_API_KEY` = *(opcional)* tu clave de Google Gemini para Newt-ON.
+4. Despliega el proyecto. Al recibir la primera petición (`/api/health`), `server/db/postgresBootstrap.js` ejecutará automáticamente las migraciones `001..004` bajo bloqueo `pg_advisory_lock` y sembrará las tablas iniciales (118 elementos, 203 sustancias, 92 reacciones, cuentas demo y cuestionario inicial).
+   - Opcionalmente puedes pre-cargar la base de datos manualmente usando `database/schema_y_datos.sql`.
+
+---
+
+## 6. Comandos de Verificación y Pruebas
 
 - **Integridad estática de módulos ES, paleta canónica y cuarentena:**
   ```powershell

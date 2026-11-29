@@ -1,7 +1,7 @@
 -- =============================================================================
 -- ScienceTIC 2.5D — Respaldo Integral de Esquema y Datos Iniciales
 -- Dialecto: PostgreSQL 14+ (esquema vivo equivalente en SQLite 3: server/db/sciencetic.sqlite)
--- Generado automáticamente el: 2026-11-29T08:20:44Z
+-- Generado automáticamente el: 2026-11-29T10:15:02Z
 -- Incluye: Catálogo IUPAC/Químico, Auth con Roles, Experimentos, Bitácora y Módulo Pedagógico.
 -- Nota de privacidad: Exporta únicamente cuentas demo institucionales (sin datos personales).
 -- =============================================================================
@@ -368,22 +368,58 @@ CREATE TABLE IF NOT EXISTS asset_vinculos (
 CREATE INDEX IF NOT EXISTS idx_asset_vinculos_entidad ON asset_vinculos(entidad_tipo, entidad_id);
 
 
--- ------------------------------------------------------------------------------
--- 18. TABLA: sesiones (Tokens SHA-256 de acceso por usuario)
--- ------------------------------------------------------------------------------
+INSERT INTO schema_migrations (version, description) VALUES ('001', 'Esquema inicial ScienceTIC 17 tablas') ON CONFLICT (version) DO NOTHING;
+
+-- ==============================================================================
+-- ScienceTIC — Migración 002: Autenticación, Sesiones, Bitácora y Alineación Cloud
+-- Motor: PostgreSQL 14+
+-- ==============================================================================
+
+
+-- 1. Tabla de sesiones autenticadas (Tokens SHA-256 vinculados a usuarios)
 CREATE TABLE IF NOT EXISTS sesiones (
-    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    usuario_id  BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    token_hash  VARCHAR(128) NOT NULL UNIQUE,
-    ip_origen   VARCHAR(64),
-    user_agent  TEXT,
-    expira_en   TIMESTAMPTZ NOT NULL,
-    creado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    usuario_id      BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash      VARCHAR(128) NOT NULL UNIQUE,
+    ip_origen       VARCHAR(64),
+    user_agent      TEXT,
+    expira_en       TIMESTAMPTZ NOT NULL,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_sesiones_token ON sesiones (token_hash);
 CREATE INDEX IF NOT EXISTS idx_sesiones_usuario ON sesiones (usuario_id);
 
+-- 2. Extensiones de usuarios y catálogos para paridad completa JSON/SQL
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_acceso_en TIMESTAMPTZ;
+ALTER TABLE elementos_quimicos ADD COLUMN IF NOT EXISTS datos_json JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE sustancias ADD COLUMN IF NOT EXISTS datos_json JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE reacciones ADD COLUMN IF NOT EXISTS efecto_especial VARCHAR(40) DEFAULT 'normal';
+ALTER TABLE reacciones ADD COLUMN IF NOT EXISTS datos_json JSONB DEFAULT '{}'::jsonb;
+
+-- 3. Flexibilizar reactivos/productos/bioquímica/assets para catálogo maestro
+ALTER TABLE reactivos_reaccion ALTER COLUMN sustancia_id DROP NOT NULL;
+ALTER TABLE reactivos_reaccion ADD COLUMN IF NOT EXISTS sustancia_codigo VARCHAR(80);
+ALTER TABLE reactivos_reaccion DROP CONSTRAINT IF EXISTS reactivos_reaccion_coeficiente_check;
+ALTER TABLE reactivos_reaccion ALTER COLUMN coeficiente TYPE NUMERIC(10, 4);
+ALTER TABLE reactivos_reaccion ADD CONSTRAINT reactivos_reaccion_coeficiente_check CHECK (coeficiente > 0);
+
+ALTER TABLE productos_reaccion ALTER COLUMN sustancia_id DROP NOT NULL;
+ALTER TABLE productos_reaccion ADD COLUMN IF NOT EXISTS sustancia_codigo VARCHAR(80);
+ALTER TABLE productos_reaccion DROP CONSTRAINT IF EXISTS productos_reaccion_coeficiente_check;
+ALTER TABLE productos_reaccion ALTER COLUMN coeficiente TYPE NUMERIC(10, 4);
+ALTER TABLE productos_reaccion ADD CONSTRAINT productos_reaccion_coeficiente_check CHECK (coeficiente > 0);
+
+ALTER TABLE estructuras_biologicas DROP CONSTRAINT IF EXISTS estructuras_biologicas_tipo_check;
+ALTER TABLE estructuras_biologicas ADD CONSTRAINT estructuras_biologicas_tipo_check
+    CHECK (tipo IN ('celula', 'organulo', 'organelo', 'membrana', 'complejo_supramolecular', 'tejido'));
+
+ALTER TABLE assets DROP CONSTRAINT IF EXISTS assets_tipo_check;
+ALTER TABLE assets ADD CONSTRAINT assets_tipo_check
+    CHECK (tipo IN ('sprite', 'spritesheet', 'modelo_3d', 'textura', 'audio', 'animacion', 'miniatura', 'icono', 'svg', 'recipiente_25d', 'instrumento'));
+
+-- 4. Ampliar experimentos para restauración multi-dispositivo 1:1 y unicidad por usuario
+ALTER TABLE experimentos DROP CONSTRAINT IF EXISTS experimentos_uuid_key;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_experimentos_usuario_uuid ON experimentos (usuario_id, uuid);
 ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS recipiente_activo VARCHAR(60) NOT NULL DEFAULT 'beaker_250';
 ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_esquema VARCHAR(30);
@@ -392,12 +428,25 @@ ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_catalogo VARCHAR(30);
 ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_reglas VARCHAR(30);
 ALTER TABLE experimentos ALTER COLUMN ph_actual DROP NOT NULL;
 
+-- 5. Ampliar experimento_sustancias y eventos_simulacion con metadatos de recipiente
+ALTER TABLE experimento_sustancias ALTER COLUMN sustancia_id DROP NOT NULL;
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS recipiente_id VARCHAR(60) NOT NULL DEFAULT 'beaker_250';
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS sustancia_codigo VARCHAR(80);
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS nombre VARCHAR(150);
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS formula VARCHAR(100);
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS masa_g NUMERIC(12, 4) DEFAULT 0;
+ALTER TABLE experimento_sustancias ADD COLUMN IF NOT EXISTS volumen_ml NUMERIC(12, 4) DEFAULT 0;
+
+ALTER TABLE eventos_simulacion ADD COLUMN IF NOT EXISTS descripcion TEXT;
+ALTER TABLE eventos_simulacion ADD COLUMN IF NOT EXISTS orden INT NOT NULL DEFAULT 0;
+
+-- 6. Tabla de reacciones ocurridas en un experimento guardado
 CREATE TABLE IF NOT EXISTS experimento_reacciones (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     experimento_id  BIGINT NOT NULL REFERENCES experimentos(id) ON DELETE CASCADE,
     reaccion_uid    VARCHAR(80),
     nombre          VARCHAR(180) NOT NULL,
-    ecuacion        VARCHAR(250) NOT NULL,
+    ecuacion        VARCHAR(250) NOT NULL DEFAULT '',
     ecuacion_ionica VARCHAR(250),
     tipo_resultado  VARCHAR(60) DEFAULT 'reaction',
     delta_h         VARCHAR(50),
@@ -405,8 +454,11 @@ CREATE TABLE IF NOT EXISTS experimento_reacciones (
     descripcion     TEXT,
     ocurrido_en     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE experimento_reacciones ADD COLUMN IF NOT EXISTS reaccion_uid VARCHAR(80);
+ALTER TABLE experimento_reacciones ADD COLUMN IF NOT EXISTS delta_h VARCHAR(50);
 CREATE INDEX IF NOT EXISTS idx_exp_rxn_exp ON experimento_reacciones (experimento_id);
 
+-- 7. Tabla de fichas de Bitácora (Typewriter Log Cards) asociadas al experimento
 CREATE TABLE IF NOT EXISTS bitacora_fichas (
     id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     experimento_id      BIGINT NOT NULL REFERENCES experimentos(id) ON DELETE CASCADE,
@@ -420,10 +472,17 @@ CREATE TABLE IF NOT EXISTS bitacora_fichas (
     verificada          BOOLEAN NOT NULL DEFAULT TRUE,
     creado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE bitacora_fichas ALTER COLUMN usuario_id DROP NOT NULL;
+ALTER TABLE bitacora_fichas ADD COLUMN IF NOT EXISTS texto TEXT NOT NULL DEFAULT '';
+ALTER TABLE bitacora_fichas ADD COLUMN IF NOT EXISTS reacciones_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_bitacora_exp ON bitacora_fichas (experimento_id, orden);
+CREATE INDEX IF NOT EXISTS idx_bitacora_usr ON bitacora_fichas (usuario_id);
 
-INSERT INTO schema_migrations (version, description) VALUES ('001', 'Esquema inicial ScienceTIC 17 tablas') ON CONFLICT (version) DO NOTHING;
-INSERT INTO schema_migrations (version, description) VALUES ('002', 'Autenticación, sesiones, reacciones de experimento y bitácora') ON CONFLICT (version) DO NOTHING;
+
+INSERT INTO schema_migrations (version, description)
+VALUES ('002', 'Autenticación de usuarios, sesiones, reacciones de experimento, fichas de bitácora y paridad cloud')
+ON CONFLICT (version) DO NOTHING;
+
 
 -- ==============================================================================
 -- ScienceTIC — Migración 003: Módulo Pedagógico, Evaluaciones e Intentos
@@ -541,8 +600,8 @@ ON CONFLICT (version) DO NOTHING;
 -- =============================================================================
 
 -- 1. Cuentas de prueba para sustentación (estudiante_demo / docente_demo)
-INSERT INTO usuarios (nombre, email, password_hash, rol, activo, creado_en, actualizado_en) VALUES ('estudiante_demo', 'estudiante_demo@sciencetic.local', 'pbkdf2_sha256$100000$cd026fa6014beb3c99614366959d29eb$37a98fc9a02194f59e022cfd69ad5e5c2f929a9a32ac3c5a6a127271fc50497c', 'estudiante', TRUE, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-29T07:38:47.221Z'::timestamptz) ON CONFLICT (email) DO NOTHING;
-INSERT INTO usuarios (nombre, email, password_hash, rol, activo, creado_en, actualizado_en) VALUES ('docente_demo', 'docente_demo@sciencetic.local', 'pbkdf2_sha256$100000$b68e718a08a6772895a1880287637d7b$b9b84ebc59c819d3c582b157aac4e25699e0f204ab4b2acfd1bd6d65833b1c05', 'profesor', TRUE, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-28T06:04:05.595Z'::timestamptz) ON CONFLICT (email) DO NOTHING;
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo, creado_en, actualizado_en) VALUES ('estudiante_demo', 'estudiante_demo@sciencetic.local', 'pbkdf2_sha256$100000$cd026fa6014beb3c99614366959d29eb$37a98fc9a02194f59e022cfd69ad5e5c2f929a9a32ac3c5a6a127271fc50497c', 'estudiante', TRUE, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-29T09:04:13.947Z'::timestamptz) ON CONFLICT (email) DO NOTHING;
+INSERT INTO usuarios (nombre, email, password_hash, rol, activo, creado_en, actualizado_en) VALUES ('docente_demo', 'docente_demo@sciencetic.local', 'pbkdf2_sha256$100000$b68e718a08a6772895a1880287637d7b$b9b84ebc59c819d3c582b157aac4e25699e0f204ab4b2acfd1bd6d65833b1c05', 'profesor', TRUE, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-29T09:17:14.466Z'::timestamptz) ON CONFLICT (email) DO NOTHING;
 
 -- 2. Elementos químicos IUPAC (118)
 INSERT INTO elementos_quimicos (simbolo, nombre, numero_atomico, masa_atomica, grupo, periodo, categoria, estado_estandar, color_hex, reactividad, color_llama_hex, nombre_llama, columna_tabla, fila_tabla, fuente_datos) VALUES ('H', 'Hidrógeno', 1, 1.008, 1, 1, 'No Metal', 'gas', '#e0f2fe', 3, '#f97316', 'Naranja pálido', 1, 1, 'IUPAC / CIAAW 2021') ON CONFLICT (simbolo) DO NOTHING;
@@ -1469,16 +1528,18 @@ INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_ma
 INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json) SELECT m.id, 'eval_mod_03', 'cuestionario', 'Evaluación Unidad 3: Ácido-Base, Titulación y Marcha Analítica', 100.0, 60.0, 'avanzado', '{"fuente":"src/pedagogy/pedagogyData.js"}'::jsonb FROM modulos_pedagogicos m WHERE m.codigo = 'mod_03_acido_base_analisis' ON CONFLICT (codigo) DO NOTHING;
 INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json) SELECT m.id, 'act_reto_sales', 'reto_sales', 'Práctica Analítica: Reto Incógnita de Sales Cualitativas', 100.0, 60.0, 'avanzado', '{"fuente":"src/pedagogy/pedagogyData.js"}'::jsonb FROM modulos_pedagogicos m WHERE m.codigo = 'mod_03_acido_base_analisis' ON CONFLICT (codigo) DO NOTHING;
 INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json) SELECT m.id, 'act_cuest_demo_escala_ph', 'cuestionario', 'Interpretación Visual de Escala Universal de pH y Llama', 100.0, 60.0, 'basico', '{"cuestionarioCodigo":"cuest_demo_escala_ph","autor":"docente_demo"}'::jsonb FROM modulos_pedagogicos m WHERE m.codigo = 'mod_03_acido_base_analisis' ON CONFLICT (codigo) DO NOTHING;
+INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json) SELECT m.id, 'act_cuest_api_verify_tmp', 'cuestionario', 'Cuestionario API Temporal Con Imagen', 100.0, 60.0, 'intermedio', '{"cuestionarioCodigo": "cuest_api_verify_tmp"}'::jsonb FROM modulos_pedagogicos m WHERE m.codigo = 'mod_02_estequiometria' ON CONFLICT (codigo) DO NOTHING;
+INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json) SELECT m.id, 'act_cuest_1795941449956_ef75', 'cuestionario', '123', 100.0, 60.0, 'basico', '{"cuestionarioCodigo": "cuest_1795941449956_ef75"}'::jsonb FROM modulos_pedagogicos m WHERE m.codigo = 'mod_01_fundamentos' ON CONFLICT (codigo) DO NOTHING;
 
 -- 8. Experimento de prueba e intentos iniciales para estudiante_demo
-INSERT INTO experimentos (uuid, usuario_id, titulo, tipo, estado, recipiente_activo, temperatura_c, volumen_total_ml, ph_actual, version_esquema, version_motor, version_catalogo, version_reglas, snapshot_json, creado_en, actualizado_en) SELECT 'exp_demo_lluvia_oro_001', u.id, 'Práctica Demo: Lluvia de Oro (PbI₂)', 'quimica_mesa', 'guardado', 'beaker_250', 25.0, 110.0, 6.8, '1', '0.13.0-phase13', '1.1.0', '1.1.0', '{"id":"exp_demo_lluvia_oro_001","title":"Práctica Demo: Lluvia de Oro (PbI₂)","schemaVersion":1,"engineVersion":"0.13.0-phase13","catalogVersion":"1.1.0","rulesetVersion":"1.1.0","conditions":{"temperatureC":25,"currentPh":6.8},"vesselState":{"activeVesselId":"beaker_250","vessels":{"beaker_250":{"currentVolumeMl":110,"components":[]}}},"reactionLog":[{"id":"rxn_demo_pbi2","name":"Lluvia de Oro (Precipitación)","equation":"Pb(NO₃)₂ + 2KI → PbI₂(s)↓ + 2KNO₃","netIonic":"Pb²⁺(aq) + 2I⁻(aq) → PbI₂(s)↓","outcomeType":"precipitate","deltaH":"-46.5 kJ/mol","isExothermic":true,"description":"Precipitado laminar dorado de yoduro de plomo(II)."}],"typewriterCards":[{"id":"twc_demo_001","title":"Observación Unidad 1 · Lluvia de Oro","text":"Al mezclar nitrato de plomo(II) con yoduro de potasio aparecen cristales amarillos dorados de PbI₂ en el fondo.","reactionIds":["rxn_demo_pbi2"],"reactionEquations":["Pb(NO₃)₂ + 2KI → PbI₂(s)↓ + 2KNO₃"],"verified":true}]}'::jsonb, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local') ON CONFLICT (uuid) DO NOTHING;
-INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'eval_mod_01' LIMIT 1), 'eval_mod_01', 'mod_01_fundamentos', 75.0, 100.0, 75.0, 3.75, TRUE, 'Módulo aprobado (3/4 aciertos). Dominas la representación física S/L/G y el punto de ebullición PT100; repasa el bloque de ceros silenciosos.', '{"q1_estado_metal":"a","q2_temperatura_ebullicion":"c","q3_precipitado_oro":"a","q4_cero_silencioso":"a"}'::jsonb, 95, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local');
-INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'act_arcade_balanceo' LIMIT 1), 'act_arcade_balanceo', 'mod_02_estequiometria', 400.0, 500.0, 80.0, 4.0, TRUE, 'Reto Arcade: 4/5 rondas balanceadas conservando los átomos elemento por elemento.', '{"roundsCleared":4,"totalRounds":5}'::jsonb, 140, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local');
-INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'eval_mod_01' LIMIT 1), 'eval_mod_01', 'mod_01_fundamentos', 100.0, 100.0, 100.0, 5.0, TRUE, '¡Módulo "Fundamentos de la Materia, Tabla Periódica y Estados Físicos" aprobado con 4/4 aciertos (5.0 / 5.0)! Continúa aplicando estos conceptos en el Laboratorio 2.5D.', '{"q1_estado_metal": "a", "q2_temperatura_ebullicion": "c", "q3_precipitado_oro": "a", "q4_cero_silencioso": "b"}'::jsonb, 1, '2026-11-28T05:58:24.876Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local');
+INSERT INTO experimentos (uuid, usuario_id, titulo, tipo, estado, recipiente_activo, temperatura_c, volumen_total_ml, ph_actual, version_esquema, version_motor, version_catalogo, version_reglas, snapshot_json, creado_en, actualizado_en) SELECT 'exp_demo_lluvia_oro_001', u.id, 'Práctica Demo: Lluvia de Oro (PbI₂)', 'quimica_mesa', 'guardado', 'beaker_250', 25.0, 110.0, 6.8, '1', '0.13.0-phase13', '1.1.0', '1.1.0', '{"id":"exp_demo_lluvia_oro_001","title":"Práctica Demo: Lluvia de Oro (PbI₂)","schemaVersion":1,"engineVersion":"0.13.0-phase13","catalogVersion":"1.1.0","rulesetVersion":"1.1.0","conditions":{"temperatureC":25,"currentPh":6.8},"vesselState":{"activeVesselId":"beaker_250","vessels":{"beaker_250":{"currentVolumeMl":110,"components":[]}}},"reactionLog":[{"id":"rxn_demo_pbi2","name":"Lluvia de Oro (Precipitación)","equation":"Pb(NO₃)₂ + 2KI → PbI₂(s)↓ + 2KNO₃","netIonic":"Pb²⁺(aq) + 2I⁻(aq) → PbI₂(s)↓","outcomeType":"precipitate","deltaH":"-46.5 kJ/mol","isExothermic":true,"description":"Precipitado laminar dorado de yoduro de plomo(II)."}],"typewriterCards":[{"id":"twc_demo_001","title":"Observación Unidad 1 · Lluvia de Oro","text":"Al mezclar nitrato de plomo(II) con yoduro de potasio aparecen cristales amarillos dorados de PbI₂ en el fondo.","reactionIds":["rxn_demo_pbi2"],"reactionEquations":["Pb(NO₃)₂ + 2KI → PbI₂(s)↓ + 2KNO₃"],"verified":true}]}'::jsonb, '2026-11-28T05:47:24.050Z'::timestamptz, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local') ON CONFLICT (usuario_id, uuid) DO NOTHING;
+INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'eval_mod_01' LIMIT 1), 'eval_mod_01', 'mod_01_fundamentos', 75.0, 100.0, 75.0, 3.75, TRUE, 'Módulo aprobado (3/4 aciertos). Dominas la representación física S/L/G y el punto de ebullición PT100; repasa el bloque de ceros silenciosos.', '{"q1_estado_metal":"a","q2_temperatura_ebullicion":"c","q3_precipitado_oro":"a","q4_cero_silencioso":"a"}'::jsonb, 95, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local') AND NOT EXISTS (SELECT 1 FROM intentos_actividad ia WHERE ia.usuario_id = u.id AND ia.actividad_codigo = 'eval_mod_01');
+INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'act_arcade_balanceo' LIMIT 1), 'act_arcade_balanceo', 'mod_02_estequiometria', 400.0, 500.0, 80.0, 4.0, TRUE, 'Reto Arcade: 4/5 rondas balanceadas conservando los átomos elemento por elemento.', '{"roundsCleared":4,"totalRounds":5}'::jsonb, 140, '2026-11-28T05:47:24.050Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local') AND NOT EXISTS (SELECT 1 FROM intentos_actividad ia WHERE ia.usuario_id = u.id AND ia.actividad_codigo = 'act_arcade_balanceo');
+INSERT INTO intentos_actividad (usuario_id, actividad_id, actividad_codigo, modulo_codigo, puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5, aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en) SELECT u.id, (SELECT a.id FROM actividades_evaluativas a WHERE a.codigo = 'eval_mod_01' LIMIT 1), 'eval_mod_01', 'mod_01_fundamentos', 100.0, 100.0, 100.0, 5.0, TRUE, '¡Módulo "Fundamentos de la Materia, Tabla Periódica y Estados Físicos" aprobado con 4/4 aciertos (5.0 / 5.0)! Continúa aplicando estos conceptos en el Laboratorio 2.5D.', '{"q1_estado_metal": "a", "q2_temperatura_ebullicion": "c", "q3_precipitado_oro": "a", "q4_cero_silencioso": "b"}'::jsonb, 1, '2026-11-28T05:58:24.876Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('estudiante_demo@sciencetic.local') AND NOT EXISTS (SELECT 1 FROM intentos_actividad ia WHERE ia.usuario_id = u.id AND ia.actividad_codigo = 'eval_mod_01');
 
 -- 9. Cuestionarios creados por docentes con preguntas e imágenes
 INSERT INTO cuestionarios_docente (codigo, titulo, descripcion, modulo_codigo, actividad_codigo, creado_por_usuario_id, publicado, creado_en, actualizado_en) SELECT 'cuest_demo_escala_ph', 'Interpretación Visual de Escala Universal de pH y Llama', 'Cuestionario demostrativo creado por el docente con apoyo gráfico de indicadores y espectros atómicos.', 'mod_03_acido_base_analisis', 'act_cuest_demo_escala_ph', u.id, TRUE, '2026-11-29T08:20:44.717Z'::timestamptz, '2026-11-29T08:20:44.717Z'::timestamptz FROM usuarios u WHERE LOWER(u.email) = LOWER('docente_demo@sciencetic.local') ON CONFLICT (codigo) DO NOTHING;
-INSERT INTO cuestionario_preguntas (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta) SELECT q.id, 1, 'Observa la escala cromática universal de pH en la imagen. ¿Qué rango de pH y color corresponde al añadir fenolftaleína a una disolución alcalina de NaOH(ac)?', './assets/images/textures/diagram_ph_universal_scale.svg', 'Escala universal de pH 0 a 14 con códigos de color', '[{"id":"a","label":"pH ácido (< 4), rojo intenso"},{"id":"b","label":"pH neutro (7.0), verde neutro"},{"id":"c","label":"pH alcalino (> 8.2), viraje a fucsia / magenta"},{"id":"d","label":"No produce ningún color ni indicador"}]'::jsonb, 'c', '¡Correcto! NaOH es una base fuerte (pH > 12) y vira la fenolftaleína a fucsia intenso sobre pH 8.2.', 'Revisa la escala de pH en la imagen: las bases están en la zona alcalina (pH > 7) donde la fenolftaleína es fucsia.' FROM cuestionarios_docente q WHERE q.codigo = 'cuest_demo_escala_ph';
-INSERT INTO cuestionario_preguntas (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta) SELECT q.id, 2, 'Al aumentar la temperatura de una disolución acuosa de KNO₃ saturada con cristales en el fondo mientras funciona el agitador magnético, ¿qué ocurre según la curva S(T)?', '', '', '[{"id":"a","label":"Aumenta la solubilidad S(T) y los cristales remanentes se disuelven al girar"},{"id":"b","label":"El agua se vuelve sólida a 80 °C"},{"id":"c","label":"Se transforma el potasio en sodio"}]'::jsonb, 'a', '¡Exacto! Para KNO₃ la solubilidad crece fuertemente con T; al calentar y agitar, el exceso sólido se redisuelve.', 'Recuerda que la solubilidad de KNO₃ sube de 31.6 g/100 mL (20 °C) a más de 160 g/100 mL (80 °C).' FROM cuestionarios_docente q WHERE q.codigo = 'cuest_demo_escala_ph';
+INSERT INTO cuestionario_preguntas (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta) SELECT q.id, 1, 'Observa la escala cromática universal de pH en la imagen. ¿Qué rango de pH y color corresponde al añadir fenolftaleína a una disolución alcalina de NaOH(ac)?', './assets/images/textures/diagram_ph_universal_scale.svg', 'Escala universal de pH 0 a 14 con códigos de color', '[{"id":"a","label":"pH ácido (< 4), rojo intenso"},{"id":"b","label":"pH neutro (7.0), verde neutro"},{"id":"c","label":"pH alcalino (> 8.2), viraje a fucsia / magenta"},{"id":"d","label":"No produce ningún color ni indicador"}]'::jsonb, 'c', '¡Correcto! NaOH es una base fuerte (pH > 12) y vira la fenolftaleína a fucsia intenso sobre pH 8.2.', 'Revisa la escala de pH en la imagen: las bases están en la zona alcalina (pH > 7) donde la fenolftaleína es fucsia.' FROM cuestionarios_docente q WHERE q.codigo = 'cuest_demo_escala_ph' AND NOT EXISTS (SELECT 1 FROM cuestionario_preguntas cp WHERE cp.cuestionario_id = q.id AND cp.orden = 1);
+INSERT INTO cuestionario_preguntas (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta) SELECT q.id, 2, 'Al aumentar la temperatura de una disolución acuosa de KNO₃ saturada con cristales en el fondo mientras funciona el agitador magnético, ¿qué ocurre según la curva S(T)?', '', '', '[{"id":"a","label":"Aumenta la solubilidad S(T) y los cristales remanentes se disuelven al girar"},{"id":"b","label":"El agua se vuelve sólida a 80 °C"},{"id":"c","label":"Se transforma el potasio en sodio"}]'::jsonb, 'a', '¡Exacto! Para KNO₃ la solubilidad crece fuertemente con T; al calentar y agitar, el exceso sólido se redisuelve.', 'Recuerda que la solubilidad de KNO₃ sube de 31.6 g/100 mL (20 °C) a más de 160 g/100 mL (80 °C).' FROM cuestionarios_docente q WHERE q.codigo = 'cuest_demo_escala_ph' AND NOT EXISTS (SELECT 1 FROM cuestionario_preguntas cp WHERE cp.cuestionario_id = q.id AND cp.orden = 2);
 
 COMMIT;

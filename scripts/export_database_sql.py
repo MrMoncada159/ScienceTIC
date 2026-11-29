@@ -18,6 +18,7 @@ SQLITE_DB = ROOT / 'server' / 'db' / 'sciencetic.sqlite'
 SQLITE_SCHEMA = ROOT / 'server' / 'db' / 'migrations' / 'sqlite' / '001_sciencetic_schema.sql'
 PG_MIGRATIONS = [
     ROOT / 'server' / 'db' / 'migrations' / '001_init_sciencetic_schema.sql',
+    ROOT / 'server' / 'db' / 'migrations' / '002_auth_bitacora.sql',
     ROOT / 'server' / 'db' / 'migrations' / '003_modulo_pedagogico.sql',
     ROOT / 'server' / 'db' / 'migrations' / '004_cuestionarios_docente.sql',
 ]
@@ -91,8 +92,7 @@ def build_ddl_clean() -> str:
         '',
     ]
 
-    ddl_001 = PG_MIGRATIONS[0].read_text(encoding='utf-8')
-    for raw_line in ddl_001.splitlines():
+    for raw_line in PG_MIGRATIONS[0].read_text(encoding='utf-8').splitlines():
         st = raw_line.strip()
         if st in ('BEGIN;', 'COMMIT;', 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";'):
             continue
@@ -100,66 +100,13 @@ def build_ddl_clean() -> str:
 
     lines.extend([
         '',
-        '-- ------------------------------------------------------------------------------',
-        '-- 18. TABLA: sesiones (Tokens SHA-256 de acceso por usuario)',
-        '-- ------------------------------------------------------------------------------',
-        'CREATE TABLE IF NOT EXISTS sesiones (',
-        '    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,',
-        '    usuario_id  BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,',
-        '    token_hash  VARCHAR(128) NOT NULL UNIQUE,',
-        '    ip_origen   VARCHAR(64),',
-        '    user_agent  TEXT,',
-        '    expira_en   TIMESTAMPTZ NOT NULL,',
-        '    creado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-        ');',
-        'CREATE INDEX IF NOT EXISTS idx_sesiones_token ON sesiones (token_hash);',
-        'CREATE INDEX IF NOT EXISTS idx_sesiones_usuario ON sesiones (usuario_id);',
-        '',
-        'ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_acceso_en TIMESTAMPTZ;',
-        "ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb;",
-        "ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS recipiente_activo VARCHAR(60) NOT NULL DEFAULT 'beaker_250';",
-        'ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_esquema VARCHAR(30);',
-        'ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_motor VARCHAR(40);',
-        'ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_catalogo VARCHAR(30);',
-        'ALTER TABLE experimentos ADD COLUMN IF NOT EXISTS version_reglas VARCHAR(30);',
-        'ALTER TABLE experimentos ALTER COLUMN ph_actual DROP NOT NULL;',
-        '',
-        'CREATE TABLE IF NOT EXISTS experimento_reacciones (',
-        '    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,',
-        '    experimento_id  BIGINT NOT NULL REFERENCES experimentos(id) ON DELETE CASCADE,',
-        '    reaccion_uid    VARCHAR(80),',
-        '    nombre          VARCHAR(180) NOT NULL,',
-        '    ecuacion        VARCHAR(250) NOT NULL,',
-        '    ecuacion_ionica VARCHAR(250),',
-        "    tipo_resultado  VARCHAR(60) DEFAULT 'reaction',",
-        '    delta_h         VARCHAR(50),',
-        '    es_exotermica   BOOLEAN NOT NULL DEFAULT TRUE,',
-        '    descripcion     TEXT,',
-        '    ocurrido_en     TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-        ');',
-        'CREATE INDEX IF NOT EXISTS idx_exp_rxn_exp ON experimento_reacciones (experimento_id);',
-        '',
-        'CREATE TABLE IF NOT EXISTS bitacora_fichas (',
-        '    id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,',
-        '    experimento_id      BIGINT NOT NULL REFERENCES experimentos(id) ON DELETE CASCADE,',
-        '    usuario_id          BIGINT REFERENCES usuarios(id) ON DELETE CASCADE,',
-        '    ficha_uid           VARCHAR(80) NOT NULL,',
-        '    orden               INT NOT NULL DEFAULT 1,',
-        '    titulo              VARCHAR(200) NOT NULL,',
-        "    texto               TEXT NOT NULL DEFAULT '',",
-        "    reacciones_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,",
-        "    ecuaciones_json     JSONB NOT NULL DEFAULT '[]'::jsonb,",
-        '    verificada          BOOLEAN NOT NULL DEFAULT TRUE,',
-        '    creado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-        ');',
-        'CREATE INDEX IF NOT EXISTS idx_bitacora_exp ON bitacora_fichas (experimento_id, orden);',
-        '',
         "INSERT INTO schema_migrations (version, description) VALUES ('001', 'Esquema inicial ScienceTIC 17 tablas') ON CONFLICT (version) DO NOTHING;",
-        "INSERT INTO schema_migrations (version, description) VALUES ('002', 'Autenticación, sesiones, reacciones de experimento y bitácora') ON CONFLICT (version) DO NOTHING;",
         '',
         _clean_pg_body(PG_MIGRATIONS[1].read_text(encoding='utf-8')),
         '',
         _clean_pg_body(PG_MIGRATIONS[2].read_text(encoding='utf-8')),
+        '',
+        _clean_pg_body(PG_MIGRATIONS[3].read_text(encoding='utf-8')),
     ])
     return '\n'.join(lines) + '\n'
 
@@ -332,7 +279,7 @@ def build_seed_inserts(conn: sqlite3.Connection) -> str:
             f"{sql_lit(ex['ph_actual'])}, {sql_lit(ex['version_esquema'])}, {sql_lit(ex['version_motor'])}, "
             f"{sql_lit(ex['version_catalogo'])}, {sql_lit(ex['version_reglas'])}, {jsonb_lit(ex['snapshot_json'], '{}')}, "
             f"{sql_lit(ex['creado_en'])}::timestamptz, {sql_lit(ex['actualizado_en'])}::timestamptz "
-            f"FROM usuarios u WHERE LOWER(u.email) = LOWER({sql_lit(ex['uemail'])}) ON CONFLICT (uuid) DO NOTHING;"
+            f"FROM usuarios u WHERE LOWER(u.email) = LOWER({sql_lit(ex['uemail'])}) ON CONFLICT (usuario_id, uuid) DO NOTHING;"
         )
 
     att_rows = conn.execute(
@@ -353,7 +300,8 @@ def build_seed_inserts(conn: sqlite3.Connection) -> str:
             f"{sql_lit(it['actividad_codigo'])}, {sql_lit(it['modulo_codigo'])}, {it['puntaje_obtenido']}, {it['puntaje_maximo']}, "
             f"{it['porcentaje']}, {it['calificacion_escala_5']}, {sql_lit(bool(it['aprobado']))}, {sql_lit(it['retroalimentacion'])}, "
             f"{jsonb_lit(it['respuestas_json'], '{}')}, {int(it['duracion_seg'] or 0)}, {sql_lit(it['creado_en'])}::timestamptz "
-            f"FROM usuarios u WHERE LOWER(u.email) = LOWER({sql_lit(it['uemail'])});"
+            f"FROM usuarios u WHERE LOWER(u.email) = LOWER({sql_lit(it['uemail'])}) "
+            f"AND NOT EXISTS (SELECT 1 FROM intentos_actividad ia WHERE ia.usuario_id = u.id AND ia.actividad_codigo = {sql_lit(it['actividad_codigo'])});"
         )
 
     out.append('')
@@ -384,7 +332,8 @@ def build_seed_inserts(conn: sqlite3.Connection) -> str:
                 "INSERT INTO cuestionario_preguntas (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta) "
                 f"SELECT q.id, {int(pq['orden'] or 1)}, {sql_lit(pq['enunciado'])}, {sql_lit(pq['imagen_url'] or '')}, {sql_lit(pq['imagen_alt'] or '')}, "
                 f"{jsonb_lit(pq['opciones_json'], '[]')}, {sql_lit(pq['opcion_correcta'])}, {sql_lit(pq['retro_correcta'] or '')}, {sql_lit(pq['retro_incorrecta'] or '')} "
-                f"FROM cuestionarios_docente q WHERE q.codigo = {sql_lit(qz['codigo'])};"
+                f"FROM cuestionarios_docente q WHERE q.codigo = {sql_lit(qz['codigo'])} "
+                f"AND NOT EXISTS (SELECT 1 FROM cuestionario_preguntas cp WHERE cp.cuestionario_id = q.id AND cp.orden = {int(pq['orden'] or 1)});"
             )
 
     out.extend([

@@ -1,64 +1,35 @@
 /**
- * ScienceTIC — API REST Backend Modular (Node.js + Express + SQLite / PostgreSQL)
- * Conexión directa a la base de datos relacional local (server/db/sciencetic.sqlite)
- * con soporte para autenticación de usuarios, sesiones, bitácora y experimentos.
+ * ScienceTIC — API REST Backend Modular (Node.js + Express + PostgreSQL Cloud / SQLite Fallback)
+ * Arquitectura preparada para Vercel Serverless + PostgreSQL compartido multi-dispositivo
+ * (Neon / Supabase / Vercel Postgres), con respaldo local automático en SQLite si no existe
+ * DATABASE_URL fuera de Vercel.
  */
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
-import pg from 'pg';
 
-import { seedSqliteDatabase } from '../scripts/seed-database.js';
+import {
+  getDatabase,
+  getDbStatusInfo,
+  parseJsonValue
+} from './db/adapter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-dotenv.config({ path: path.resolve(__dirname, '.env') });
+const ROOT_DIR = path.resolve(__dirname, '..');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const SQLITE_DB_PATH = path.resolve(__dirname, 'db/sciencetic.sqlite');
 const PBKDF2_ITERATIONS = 100000;
 const VALID_ROLES = ['estudiante', 'profesor', 'investigador', 'admin'];
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json({ limit: '10mb' }));
 
-// ------------------------------------------------------------------------------
-// Inicialización automática de la Base de Datos Relacional SQLite
-// ------------------------------------------------------------------------------
-let sqliteDb = null;
-
-function getSqliteDb() {
-  if (sqliteDb) return sqliteDb;
-  if (!fs.existsSync(SQLITE_DB_PATH)) {
-    seedSqliteDatabase(SQLITE_DB_PATH);
-  }
-  sqliteDb = new DatabaseSync(SQLITE_DB_PATH);
-  sqliteDb.exec('PRAGMA journal_mode = WAL;');
-  sqliteDb.exec('PRAGMA foreign_keys = ON;');
-  const tableCheck = sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='intentos_actividad'").get();
-  if (!tableCheck) {
-    sqliteDb.close();
-    sqliteDb = null;
-    seedSqliteDatabase(SQLITE_DB_PATH);
-    sqliteDb = new DatabaseSync(SQLITE_DB_PATH);
-    sqliteDb.exec('PRAGMA journal_mode = WAL;');
-    sqliteDb.exec('PRAGMA foreign_keys = ON;');
-  }
-  return sqliteDb;
-}
-
-getSqliteDb();
-
-// Pool opcional de PostgreSQL si se configura externamente
-const { Pool } = pg;
-let pool = null;
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ------------------------------------------------------------------------------
 // Utilidades Criptográficas de Autenticación (PBKDF2-HMAC-SHA256)
@@ -91,21 +62,23 @@ function hashToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken), 'utf8').digest('hex');
 }
 
-function createSessionForUser(db, userId, userAgent = '') {
+async function createSessionForUser(db, userId, userAgent = '') {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenH = hashToken(rawToken);
   const nowIso = new Date().toISOString();
   const expiresIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    'INSERT INTO sesiones (usuario_id, token_hash, user_agent, expira_en) VALUES (?, ?, ?, ?)'
-  ).run(userId, tokenH, String(userAgent || '').slice(0, 250), expiresIso);
-  db.prepare(
-    'UPDATE usuarios SET ultimo_acceso_en = ?, actualizado_en = ? WHERE id = ?'
-  ).run(nowIso, nowIso, userId);
+  await db.run(
+    'INSERT INTO sesiones (usuario_id, token_hash, user_agent, expira_en) VALUES (?, ?, ?, ?)',
+    [userId, tokenH, String(userAgent || '').slice(0, 250), expiresIso]
+  );
+  await db.run(
+    'UPDATE usuarios SET ultimo_acceso_en = ?, actualizado_en = ? WHERE id = ?',
+    [nowIso, nowIso, userId]
+  );
   return rawToken;
 }
 
-function getAuthenticatedUser(db, req) {
+async function getAuthenticatedUser(db, req) {
   const authHeader = String(req.headers.authorization || '');
   let rawToken = '';
   if (authHeader.toLowerCase().startsWith('bearer ')) {
@@ -117,60 +90,72 @@ function getAuthenticatedUser(db, req) {
   if (!rawToken) return null;
 
   const tokenH = hashToken(rawToken);
-  const row = db.prepare(`
-    SELECT u.id, u.nombre, u.email, u.rol, u.creado_en, u.ultimo_acceso_en, s.expira_en
-    FROM sesiones s
-    JOIN usuarios u ON u.id = s.usuario_id
-    WHERE s.token_hash = ? AND u.activo = 1
-    LIMIT 1
-  `).get(tokenH);
+  const row = await db.get(
+    `SELECT u.id, u.nombre, u.email, u.rol, u.creado_en, u.ultimo_acceso_en, s.expira_en
+     FROM sesiones s
+     JOIN usuarios u ON u.id = s.usuario_id
+     WHERE s.token_hash = ? AND u.activo = ${db.TRUE_SQL}
+     LIMIT 1`,
+    [tokenH]
+  );
 
   if (!row) return null;
-  if (row.expira_en && row.expira_en < new Date().toISOString()) {
-    db.prepare('DELETE FROM sesiones WHERE token_hash = ?').run(tokenH);
+  if (row.expira_en && new Date(row.expira_en).getTime() < Date.now()) {
+    await db.run('DELETE FROM sesiones WHERE token_hash = ?', [tokenH]);
     return null;
   }
-  return { ...row, token_hash: tokenH };
+  return { ...row, id: Number(row.id), token_hash: tokenH };
 }
 
-function enrichExperimentFromDb(db, expRow) {
-  const expId = expRow.id;
-  let snapshot = {};
-  try {
-    snapshot = JSON.parse(expRow.snapshot_json || '{}');
-  } catch {
-    snapshot = {};
-  }
+function normalizeIso(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  return val;
+}
 
-  const fichasRows = db.prepare(`
-    SELECT ficha_uid, titulo, texto, reacciones_ids_json, ecuaciones_json, orden, creado_en
-    FROM bitacora_fichas
-    WHERE experimento_id = ?
-    ORDER BY orden ASC, id ASC
-  `).all(expId);
+async function enrichExperimentFromDb(db, expRow) {
+  const expId = Number(expRow.id);
+  const snapshot = { ...parseJsonValue(expRow.snapshot_json, {}) };
 
-  const typewriterCards = fichasRows.map((f) => {
-    let rIds = [];
-    let eqs = [];
-    try { rIds = JSON.parse(f.reacciones_ids_json || '[]'); } catch {}
-    try { eqs = JSON.parse(f.ecuaciones_json || '[]'); } catch {}
-    return {
-      id: f.ficha_uid || `twc_${expId}_${f.orden}`,
-      title: f.titulo || `Ficha #${f.orden}`,
-      text: f.texto || '',
-      reactionIds: rIds,
-      reactionEquations: eqs,
-      verified: true,
-      createdAt: f.creado_en
-    };
-  });
+  const [fichasRows, rxnRows, sustRows, obsRows] = await Promise.all([
+    db.all(
+      `SELECT ficha_uid, titulo, texto, reacciones_ids_json, ecuaciones_json, orden, creado_en
+       FROM bitacora_fichas
+       WHERE experimento_id = ?
+       ORDER BY orden ASC, id ASC`,
+      [expId]
+    ),
+    db.all(
+      `SELECT reaccion_uid, nombre, ecuacion, ecuacion_ionica, tipo_resultado, delta_h, es_exotermica, descripcion
+       FROM experimento_reacciones
+       WHERE experimento_id = ?
+       ORDER BY id ASC`,
+      [expId]
+    ),
+    db.all(
+      `SELECT recipiente_id, sustancia_codigo, nombre, formula, cantidad, unidad, moles, masa_g, volumen_ml, fase_fisica
+       FROM experimento_sustancias
+       WHERE experimento_id = ?
+       ORDER BY id ASC`,
+      [expId]
+    ),
+    db.all(
+      `SELECT descripcion FROM eventos_simulacion
+       WHERE experimento_id = ?
+       ORDER BY orden ASC, id ASC`,
+      [expId]
+    )
+  ]);
 
-  const rxnRows = db.prepare(`
-    SELECT reaccion_uid, nombre, ecuacion, ecuacion_ionica, tipo_resultado, delta_h, es_exotermica, descripcion
-    FROM experimento_reacciones
-    WHERE experimento_id = ?
-    ORDER BY id ASC
-  `).all(expId);
+  const typewriterCards = fichasRows.map((f) => ({
+    id: f.ficha_uid || `twc_${expId}_${f.orden}`,
+    title: f.titulo || `Ficha #${f.orden}`,
+    text: f.texto || '',
+    reactionIds: parseJsonValue(f.reacciones_ids_json, []),
+    reactionEquations: parseJsonValue(f.ecuaciones_json, []),
+    verified: true,
+    createdAt: normalizeIso(f.creado_en)
+  }));
 
   const reactionLog = rxnRows.map((r) => ({
     id: r.reaccion_uid || `rxn_${expId}`,
@@ -179,30 +164,25 @@ function enrichExperimentFromDb(db, expRow) {
     netIonic: r.ecuacion_ionica || '',
     outcomeType: r.tipo_resultado || 'reaction',
     deltaH: r.delta_h || '-55.8 kJ/mol',
-    isExothermic: Boolean(r.es_exotermica),
+    isExothermic: Boolean(r.es_exotermica) && Number(r.es_exotermica) !== 0,
     description: r.descripcion || ''
   }));
 
-  const sustRows = db.prepare(`
-    SELECT recipiente_id, sustancia_codigo, nombre, formula, cantidad, unidad, moles, masa_g, volumen_ml, fase_fisica
-    FROM experimento_sustancias
-    WHERE experimento_id = ?
-    ORDER BY id ASC
-  `).all(expId);
-
-  const obsRows = db.prepare(`
-    SELECT descripcion FROM eventos_simulacion
-    WHERE experimento_id = ?
-    ORDER BY orden ASC, id ASC
-  `).all(expId);
+  const normSustRows = sustRows.map((s) => ({
+    ...s,
+    cantidad: s.cantidad !== null && s.cantidad !== undefined ? Number(s.cantidad) : 0,
+    moles: s.moles !== null && s.moles !== undefined ? Number(s.moles) : null,
+    masa_g: s.masa_g !== null && s.masa_g !== undefined ? Number(s.masa_g) : 0,
+    volumen_ml: s.volumen_ml !== null && s.volumen_ml !== undefined ? Number(s.volumen_ml) : 0
+  }));
 
   snapshot.id = expRow.uuid;
   snapshot.uuid = expRow.uuid;
   snapshot.dbId = expId;
-  snapshot.userId = expRow.usuario_id;
+  snapshot.userId = expRow.usuario_id !== null ? Number(expRow.usuario_id) : null;
   snapshot.title = expRow.titulo;
-  snapshot.createdAt = snapshot.createdAt || expRow.creado_en;
-  snapshot.updatedAt = expRow.actualizado_en || snapshot.updatedAt || expRow.creado_en;
+  snapshot.createdAt = snapshot.createdAt || normalizeIso(expRow.creado_en);
+  snapshot.updatedAt = normalizeIso(expRow.actualizado_en) || snapshot.updatedAt || normalizeIso(expRow.creado_en);
   snapshot.schemaVersion = Number(expRow.version_esquema || snapshot.schemaVersion || 1);
   snapshot.engineVersion = expRow.version_motor || snapshot.engineVersion || '0.13.0-phase13';
   snapshot.catalogVersion = expRow.version_catalogo || snapshot.catalogVersion || '1.1.0';
@@ -220,11 +200,11 @@ function enrichExperimentFromDb(db, expRow) {
 
   snapshot.relationalSummary = {
     dbId: expId,
-    usuarioId: expRow.usuario_id,
-    sustanciasCount: sustRows.length,
+    usuarioId: snapshot.userId,
+    sustanciasCount: normSustRows.length,
     reaccionesCount: reactionLog.length,
     bitacoraFichasCount: typewriterCards.length,
-    sustancias: sustRows
+    sustancias: normSustRows
   };
 
   return snapshot;
@@ -233,37 +213,65 @@ function enrichExperimentFromDb(db, expRow) {
 // ------------------------------------------------------------------------------
 // Endpoints de Salud y Metadatos
 // ------------------------------------------------------------------------------
-app.get('/api/health', (req, res) => {
-  const db = getSqliteDb();
+app.get('/api/health', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const [
+    usuarios,
+    experimentos,
+    bitacora_fichas,
+    elementos,
+    sustancias,
+    reacciones,
+    modulos_pedagogicos,
+    actividades_evaluativas,
+    intentos_actividad,
+    cuestionarios_docente
+  ] = await Promise.all([
+    db.get('SELECT COUNT(*) AS c FROM usuarios'),
+    db.get('SELECT COUNT(*) AS c FROM experimentos'),
+    db.get('SELECT COUNT(*) AS c FROM bitacora_fichas'),
+    db.get('SELECT COUNT(*) AS c FROM elementos_quimicos'),
+    db.get('SELECT COUNT(*) AS c FROM sustancias'),
+    db.get('SELECT COUNT(*) AS c FROM reacciones'),
+    db.get('SELECT COUNT(*) AS c FROM modulos_pedagogicos'),
+    db.get('SELECT COUNT(*) AS c FROM actividades_evaluativas'),
+    db.get('SELECT COUNT(*) AS c FROM intentos_actividad'),
+    db.get('SELECT COUNT(*) AS c FROM cuestionarios_docente')
+  ]);
+
   const counts = {
-    usuarios: db.prepare('SELECT COUNT(*) as c FROM usuarios').get().c,
-    experimentos: db.prepare('SELECT COUNT(*) as c FROM experimentos').get().c,
-    bitacora_fichas: db.prepare('SELECT COUNT(*) as c FROM bitacora_fichas').get().c,
-    elementos: db.prepare('SELECT COUNT(*) as c FROM elementos_quimicos').get().c,
-    sustancias: db.prepare('SELECT COUNT(*) as c FROM sustancias').get().c,
-    reacciones: db.prepare('SELECT COUNT(*) as c FROM reacciones').get().c,
-    modulos_pedagogicos: db.prepare('SELECT COUNT(*) as c FROM modulos_pedagogicos').get().c,
-    actividades_evaluativas: db.prepare('SELECT COUNT(*) as c FROM actividades_evaluativas').get().c,
-    intentos_actividad: db.prepare('SELECT COUNT(*) as c FROM intentos_actividad').get().c,
-    cuestionarios_docente: db.prepare('SELECT COUNT(*) as c FROM cuestionarios_docente').get().c
+    usuarios: Number(usuarios?.c || 0),
+    experimentos: Number(experimentos?.c || 0),
+    bitacora_fichas: Number(bitacora_fichas?.c || 0),
+    elementos: Number(elementos?.c || 0),
+    sustancias: Number(sustancias?.c || 0),
+    reacciones: Number(reacciones?.c || 0),
+    modulos_pedagogicos: Number(modulos_pedagogicos?.c || 0),
+    actividades_evaluativas: Number(actividades_evaluativas?.c || 0),
+    intentos_actividad: Number(intentos_actividad?.c || 0),
+    cuestionarios_docente: Number(cuestionarios_docente?.c || 0)
   };
+
+  const info = getDbStatusInfo();
   res.json({
     ok: true,
     status: 'ok',
     service: 'ScienceTIC API',
-    version: '1.0.0',
-    database: 'sqlite_relational_active',
-    dbPath: 'server/db/sciencetic.sqlite',
+    version: '1.1.0',
+    database: db.isPg ? 'postgresql_cloud_active' : 'sqlite_relational_active',
+    dialect: db.dialect,
+    mode: info.mode,
+    serverless: info.serverless,
     counts,
     timestamp: new Date().toISOString()
   });
-});
+}));
 
 // ------------------------------------------------------------------------------
 // Endpoints de Autenticación y Registro (/api/auth/*)
 // ------------------------------------------------------------------------------
-app.post('/api/auth/register', (req, res) => {
-  const db = getSqliteDb();
+app.post('/api/auth/register', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
   const username = String(req.body?.username || req.body?.nombre || req.body?.email || '').trim();
   const password = String(req.body?.password || '');
   let rol = String(req.body?.rol || 'estudiante').trim().toLowerCase();
@@ -279,7 +287,10 @@ app.post('/api/auth/register', (req, res) => {
   const slug = username.toLowerCase().replace(/[^a-z0-9._-]/g, '_') || 'user';
   const email = (username.includes('@') && username.length >= 5) ? username.toLowerCase() : `${slug}@sciencetic.local`;
 
-  const existing = db.prepare('SELECT id FROM usuarios WHERE LOWER(nombre) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1').get(username, email);
+  const existing = await db.get(
+    'SELECT id FROM usuarios WHERE LOWER(nombre) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1',
+    [username, email]
+  );
   if (existing) {
     return res.status(409).json({
       ok: false,
@@ -290,23 +301,24 @@ app.post('/api/auth/register', (req, res) => {
 
   const pwHash = hashPassword(password);
   const nowIso = new Date().toISOString();
-  const info = db.prepare(`
-    INSERT INTO usuarios (nombre, email, password_hash, rol, activo, ultimo_acceso_en, creado_en, actualizado_en)
-    VALUES (?, ?, ?, ?, 1, ?, ?, ?)
-  `).run(username, email, pwHash, rol, nowIso, nowIso, nowIso);
+  const inserted = await db.insert(
+    `INSERT INTO usuarios (nombre, email, password_hash, rol, activo, ultimo_acceso_en, creado_en, actualizado_en)
+     VALUES (?, ?, ?, ?, ${db.TRUE_SQL}, ?, ?, ?)`,
+    [username, email, pwHash, rol, nowIso, nowIso, nowIso]
+  );
 
-  const userId = Number(info.lastInsertRowid);
-  const token = createSessionForUser(db, userId, req.headers['user-agent'] || '');
+  const userId = inserted.id;
+  const token = await createSessionForUser(db, userId, req.headers['user-agent'] || '');
 
   return res.status(201).json({
     ok: true,
     token,
     user: { id: userId, username, nombre: username, email, rol, creado_en: nowIso }
   });
-});
+}));
 
-app.post('/api/auth/login', (req, res) => {
-  const db = getSqliteDb();
+app.post('/api/auth/login', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
   const ident = String(req.body?.username || req.body?.email || '').trim();
   const password = String(req.body?.password || '');
 
@@ -316,9 +328,10 @@ app.post('/api/auth/login', (req, res) => {
 
   const slug = ident.toLowerCase().replace(/[^a-z0-9._-]/g, '_') || 'user';
   const synthEmail = `${slug}@sciencetic.local`;
-  const row = db.prepare(
-    'SELECT id, nombre, email, password_hash, rol, activo, creado_en FROM usuarios WHERE LOWER(nombre) = LOWER(?) OR LOWER(email) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1'
-  ).get(ident, ident.toLowerCase(), synthEmail);
+  const row = await db.get(
+    'SELECT id, nombre, email, password_hash, rol, activo, creado_en FROM usuarios WHERE LOWER(nombre) = LOWER(?) OR LOWER(email) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1',
+    [ident, ident.toLowerCase(), synthEmail]
+  );
 
   if (!row || !verifyPassword(password, row.password_hash)) {
     return res.status(401).json({ ok: false, error: 'INVALID_CREDENTIALS', message: 'Usuario o contraseña incorrectos.' });
@@ -327,30 +340,38 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(403).json({ ok: false, error: 'ACCOUNT_DISABLED', message: 'Esta cuenta está deshabilitada.' });
   }
 
-  const token = createSessionForUser(db, row.id, req.headers['user-agent'] || '');
+  const userId = Number(row.id);
+  const token = await createSessionForUser(db, userId, req.headers['user-agent'] || '');
   return res.json({
     ok: true,
     token,
-    user: { id: row.id, username: row.nombre, nombre: row.nombre, email: row.email, rol: row.rol, creado_en: row.creado_en }
+    user: {
+      id: userId,
+      username: row.nombre,
+      nombre: row.nombre,
+      email: row.email,
+      rol: row.rol,
+      creado_en: normalizeIso(row.creado_en)
+    }
   });
-});
+}));
 
-app.post('/api/auth/logout', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.post('/api/auth/logout', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (user && user.token_hash) {
-    db.prepare('DELETE FROM sesiones WHERE token_hash = ?').run(user.token_hash);
+    await db.run('DELETE FROM sesiones WHERE token_hash = ?', [user.token_hash]);
   }
   return res.json({ ok: true });
-});
+}));
 
-app.get('/api/auth/me', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.get('/api/auth/me', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED', message: 'Sesión no iniciada o expirada.' });
   }
-  const expCount = db.prepare('SELECT COUNT(*) as c FROM experimentos WHERE usuario_id = ?').get(user.id).c;
+  const expCountRow = await db.get('SELECT COUNT(*) AS c FROM experimentos WHERE usuario_id = ?', [user.id]);
   return res.json({
     ok: true,
     user: {
@@ -358,53 +379,53 @@ app.get('/api/auth/me', (req, res) => {
       nombre: user.nombre,
       email: user.email,
       rol: user.rol,
-      creado_en: user.creado_en,
-      experimentos_guardados: expCount
+      creado_en: normalizeIso(user.creado_en),
+      experimentos_guardados: Number(expCountRow?.c || 0)
     }
   });
-});
+}));
 
 // ------------------------------------------------------------------------------
-// Endpoints: Elementos, Sustancias y Reacciones (Desde SQLite)
+// Endpoints: Elementos, Sustancias y Reacciones (PostgreSQL / SQLite)
 // ------------------------------------------------------------------------------
-app.get('/api/elementos', (req, res) => {
-  const db = getSqliteDb();
-  const rows = db.prepare('SELECT * FROM elementos_quimicos ORDER BY numero_atomico ASC').all();
+app.get('/api/elementos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const rows = await db.all('SELECT * FROM elementos_quimicos ORDER BY numero_atomico ASC');
   return res.json({ ok: true, total: rows.length, data: rows });
-});
+}));
 
-app.get('/api/elementos/:simbolo', (req, res) => {
-  const db = getSqliteDb();
-  const row = db.prepare('SELECT * FROM elementos_quimicos WHERE LOWER(simbolo) = LOWER(?) LIMIT 1').get(req.params.simbolo);
+app.get('/api/elementos/:simbolo', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const row = await db.get('SELECT * FROM elementos_quimicos WHERE LOWER(simbolo) = LOWER(?) LIMIT 1', [req.params.simbolo]);
   if (!row) return res.status(404).json({ ok: false, error: 'ELEMENTO_NO_ENCONTRADO' });
   return res.json({ ok: true, data: row });
-});
+}));
 
-app.get('/api/sustancias', (req, res) => {
-  const db = getSqliteDb();
-  const rows = db.prepare('SELECT * FROM sustancias ORDER BY nombre ASC').all();
+app.get('/api/sustancias', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const rows = await db.all('SELECT * FROM sustancias ORDER BY nombre ASC');
   return res.json({ ok: true, total: rows.length, data: rows });
-});
+}));
 
-app.get('/api/sustancias/:codigo', (req, res) => {
-  const db = getSqliteDb();
-  const row = db.prepare('SELECT * FROM sustancias WHERE LOWER(codigo) = LOWER(?) LIMIT 1').get(req.params.codigo);
+app.get('/api/sustancias/:codigo', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const row = await db.get('SELECT * FROM sustancias WHERE LOWER(codigo) = LOWER(?) LIMIT 1', [req.params.codigo]);
   if (!row) return res.status(404).json({ ok: false, error: 'SUSTANCIA_NO_ENCONTRADA' });
   return res.json({ ok: true, data: row });
-});
+}));
 
-app.get('/api/reacciones', (req, res) => {
-  const db = getSqliteDb();
-  const rows = db.prepare('SELECT * FROM reacciones ORDER BY prioridad DESC, id ASC').all();
+app.get('/api/reacciones', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const rows = await db.all('SELECT * FROM reacciones ORDER BY prioridad DESC, id ASC');
   return res.json({ ok: true, total: rows.length, data: rows });
-});
+}));
 
 // ------------------------------------------------------------------------------
 // Endpoints: Experimentos y Bitácora (Protegidos por Autenticación)
 // ------------------------------------------------------------------------------
-app.get('/api/experimentos', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.get('/api/experimentos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({
       ok: false,
@@ -413,16 +434,17 @@ app.get('/api/experimentos', (req, res) => {
     });
   }
 
-  const rows = db.prepare(
-    'SELECT * FROM experimentos WHERE usuario_id = ? ORDER BY actualizado_en DESC, id DESC'
-  ).all(user.id);
-  const data = rows.map((r) => enrichExperimentFromDb(db, r));
+  const rows = await db.all(
+    'SELECT * FROM experimentos WHERE usuario_id = ? ORDER BY actualizado_en DESC, id DESC',
+    [user.id]
+  );
+  const data = await Promise.all(rows.map((r) => enrichExperimentFromDb(db, r)));
   return res.json({ ok: true, total: data.length, data });
-});
+}));
 
-app.post('/api/experimentos', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.post('/api/experimentos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({
       ok: false,
@@ -455,150 +477,166 @@ app.post('/api/experimentos', (req, res) => {
   const nowIso = new Date().toISOString();
   const snapshotStr = JSON.stringify(envelope);
 
-  db.exec('BEGIN TRANSACTION');
   try {
-    db.prepare(`
-      INSERT INTO experimentos (
-        uuid, usuario_id, titulo, tipo, estado, recipiente_activo,
-        temperatura_c, volumen_total_ml, ph_actual,
-        version_esquema, version_motor, version_catalogo, version_reglas,
-        snapshot_json, creado_en, actualizado_en
-      )
-      VALUES (?, ?, ?, ?, 'guardado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(usuario_id, uuid) DO UPDATE SET
-        titulo = excluded.titulo,
-        recipiente_activo = excluded.recipiente_activo,
-        temperatura_c = excluded.temperatura_c,
-        volumen_total_ml = excluded.volumen_total_ml,
-        ph_actual = excluded.ph_actual,
-        version_esquema = excluded.version_esquema,
-        version_motor = excluded.version_motor,
-        version_catalogo = excluded.version_catalogo,
-        version_reglas = excluded.version_reglas,
-        snapshot_json = excluded.snapshot_json,
-        actualizado_en = excluded.actualizado_en
-    `).run(
-      expUuid, user.id, titulo, tipo, activeVesselId,
-      tempC, volMl, phNum,
-      vSchema, vEngine, vCatalog, vRules,
-      snapshotStr, nowIso, nowIso
-    );
+    const refreshed = await db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO experimentos (
+           uuid, usuario_id, titulo, tipo, estado, recipiente_activo,
+           temperatura_c, volumen_total_ml, ph_actual,
+           version_esquema, version_motor, version_catalogo, version_reglas,
+           snapshot_json, creado_en, actualizado_en
+         )
+         VALUES (?, ?, ?, ?, 'guardado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(usuario_id, uuid) DO UPDATE SET
+           titulo = excluded.titulo,
+           recipiente_activo = excluded.recipiente_activo,
+           temperatura_c = excluded.temperatura_c,
+           volumen_total_ml = excluded.volumen_total_ml,
+           ph_actual = excluded.ph_actual,
+           version_esquema = excluded.version_esquema,
+           version_motor = excluded.version_motor,
+           version_catalogo = excluded.version_catalogo,
+           version_reglas = excluded.version_reglas,
+           snapshot_json = excluded.snapshot_json,
+           actualizado_en = excluded.actualizado_en`,
+        [
+          expUuid, user.id, titulo, tipo, activeVesselId,
+          tempC, volMl, phNum,
+          vSchema, vEngine, vCatalog, vRules,
+          snapshotStr, nowIso, nowIso
+        ]
+      );
 
-    const expRow = db.prepare('SELECT * FROM experimentos WHERE usuario_id = ? AND uuid = ? LIMIT 1').get(user.id, expUuid);
-    const expDbId = expRow.id;
+      const expRow = await tx.get(
+        'SELECT * FROM experimentos WHERE usuario_id = ? AND uuid = ? LIMIT 1',
+        [user.id, expUuid]
+      );
+      const expDbId = Number(expRow.id);
 
-    db.prepare('DELETE FROM experimento_sustancias WHERE experimento_id = ?').run(expDbId);
-    db.prepare('DELETE FROM experimento_reacciones WHERE experimento_id = ?').run(expDbId);
-    db.prepare('DELETE FROM bitacora_fichas WHERE experimento_id = ?').run(expDbId);
-    db.prepare('DELETE FROM eventos_simulacion WHERE experimento_id = ?').run(expDbId);
+      await tx.run('DELETE FROM experimento_sustancias WHERE experimento_id = ?', [expDbId]);
+      await tx.run('DELETE FROM experimento_reacciones WHERE experimento_id = ?', [expDbId]);
+      await tx.run('DELETE FROM bitacora_fichas WHERE experimento_id = ?', [expDbId]);
+      await tx.run('DELETE FROM eventos_simulacion WHERE experimento_id = ?', [expDbId]);
 
-    const findSust = db.prepare('SELECT id FROM sustancias WHERE LOWER(codigo) = LOWER(?) LIMIT 1');
-    const insSust = db.prepare(`
-      INSERT INTO experimento_sustancias (
-        experimento_id, recipiente_id, sustancia_codigo, sustancia_id,
-        nombre, formula, cantidad, unidad, moles, masa_g, volumen_ml, fase_fisica
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+      const sustIdCache = new Map();
+      for (const [vid, vdata] of Object.entries(vesselsDict)) {
+        if (!vdata || typeof vdata !== 'object') continue;
+        const comps = Array.isArray(vdata.components) ? vdata.components : [];
+        for (const c of comps) {
+          const subCode = String(c.substanceId || 'unknown');
+          const subKey = subCode.toLowerCase();
+          let subId = sustIdCache.get(subKey);
+          if (subId === undefined) {
+            const subRow = await tx.get('SELECT id FROM sustancias WHERE LOWER(codigo) = LOWER(?) LIMIT 1', [subCode]);
+            subId = subRow ? Number(subRow.id) : null;
+            sustIdCache.set(subKey, subId);
+          }
+          await tx.run(
+            `INSERT INTO experimento_sustancias (
+               experimento_id, recipiente_id, sustancia_codigo, sustancia_id,
+               nombre, formula, cantidad, unidad, moles, masa_g, volumen_ml, fase_fisica
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              expDbId,
+              String(vid),
+              subCode,
+              subId,
+              String(c.nameEs || subCode),
+              String(c.formula || subCode),
+              Number(c.amount || 0),
+              String(c.unit || 'mL'),
+              c.moles !== undefined && c.moles !== null ? Number(c.moles) : null,
+              Number(c.addedMassG || 0),
+              Number(c.occupiedVolumeMl || 0),
+              String(c.physicalPhase || 'liquid')
+            ]
+          );
+        }
+      }
 
-    for (const [vid, vdata] of Object.entries(vesselsDict)) {
-      if (!vdata || typeof vdata !== 'object') continue;
-      const comps = Array.isArray(vdata.components) ? vdata.components : [];
-      for (const c of comps) {
-        const subCode = String(c.substanceId || 'unknown');
-        const subRow = findSust.get(subCode);
-        insSust.run(
-          expDbId,
-          String(vid),
-          subCode,
-          subRow ? subRow.id : null,
-          String(c.nameEs || subCode),
-          String(c.formula || subCode),
-          Number(c.amount || 0),
-          String(c.unit || 'mL'),
-          c.moles !== undefined && c.moles !== null ? Number(c.moles) : null,
-          Number(c.addedMassG || 0),
-          Number(c.occupiedVolumeMl || 0),
-          String(c.physicalPhase || 'liquid')
+      const rxnLog = Array.isArray(envelope.reactionLog) ? envelope.reactionLog : [];
+      for (const rx of rxnLog) {
+        await tx.run(
+          `INSERT INTO experimento_reacciones (
+             experimento_id, reaccion_uid, nombre, ecuacion, ecuacion_ionica,
+             tipo_resultado, delta_h, es_exotermica, descripcion, ocurrido_en
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            expDbId,
+            String(rx.id || ''),
+            String(rx.name || 'Reacción'),
+            String(rx.equation || ''),
+            String(rx.netIonic || ''),
+            String(rx.outcomeType || 'reaction'),
+            String(rx.deltaH || ''),
+            tx.boolParam(rx.isExothermic !== false),
+            String(rx.description || ''),
+            nowIso
+          ]
         );
       }
-    }
 
-    const insRxn = db.prepare(`
-      INSERT INTO experimento_reacciones (
-        experimento_id, reaccion_uid, nombre, ecuacion, ecuacion_ionica,
-        tipo_resultado, delta_h, es_exotermica, descripcion, ocurrido_en
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const rxnLog = Array.isArray(envelope.reactionLog) ? envelope.reactionLog : [];
-    for (const rx of rxnLog) {
-      insRxn.run(
-        expDbId,
-        String(rx.id || ''),
-        String(rx.name || 'Reacción'),
-        String(rx.equation || ''),
-        String(rx.netIonic || ''),
-        String(rx.outcomeType || 'reaction'),
-        String(rx.deltaH || ''),
-        rx.isExothermic === false ? 0 : 1,
-        String(rx.description || ''),
-        nowIso
-      );
-    }
+      const twCards = Array.isArray(envelope.typewriterCards) ? envelope.typewriterCards : [];
+      for (let idx = 0; idx < twCards.length; idx++) {
+        const card = twCards[idx];
+        await tx.run(
+          `INSERT INTO bitacora_fichas (
+             experimento_id, usuario_id, ficha_uid, titulo, texto,
+             reacciones_ids_json, ecuaciones_json, orden, creado_en
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            expDbId,
+            user.id,
+            String(card.id || `twc_${idx + 1}`),
+            String(card.title || `Ficha #${idx + 1}`),
+            String(card.text || ''),
+            JSON.stringify(card.reactionIds || []),
+            JSON.stringify(card.reactionEquations || []),
+            idx + 1,
+            nowIso
+          ]
+        );
+      }
 
-    const insCard = db.prepare(`
-      INSERT INTO bitacora_fichas (
-        experimento_id, ficha_uid, titulo, texto,
-        reacciones_ids_json, ecuaciones_json, orden, creado_en
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const twCards = Array.isArray(envelope.typewriterCards) ? envelope.typewriterCards : [];
-    twCards.forEach((card, idx) => {
-      insCard.run(
-        expDbId,
-        String(card.id || `twc_${idx + 1}`),
-        String(card.title || `Ficha #${idx + 1}`),
-        String(card.text || ''),
-        JSON.stringify(card.reactionIds || []),
-        JSON.stringify(card.reactionEquations || []),
-        idx + 1,
-        nowIso
-      );
+      const obsList = Array.isArray(envelope.observations) ? envelope.observations : [];
+      for (let idx = 0; idx < obsList.length; idx++) {
+        const obs = obsList[idx];
+        const obsText = typeof obs === 'string' ? obs : JSON.stringify(obs);
+        await tx.run(
+          `INSERT INTO eventos_simulacion (experimento_id, tipo_evento, descripcion, orden)
+           VALUES (?, 'observacion', ?, ?)`,
+          [expDbId, obsText.slice(0, 500), idx + 1]
+        );
+      }
+
+      return expRow;
     });
 
-    const insObs = db.prepare(`
-      INSERT INTO eventos_simulacion (experimento_id, tipo_evento, descripcion, orden)
-      VALUES (?, 'observacion', ?, ?)
-    `);
-    const obsList = Array.isArray(envelope.observations) ? envelope.observations : [];
-    obsList.forEach((obs, idx) => {
-      const obsText = typeof obs === 'string' ? obs : JSON.stringify(obs);
-      insObs.run(expDbId, obsText.slice(0, 500), idx + 1);
-    });
-
-    db.exec('COMMIT');
-    const refreshed = db.prepare('SELECT * FROM experimentos WHERE id = ?').get(expDbId);
-    return res.status(201).json({ ok: true, data: enrichExperimentFromDb(db, refreshed) });
+    const data = await enrichExperimentFromDb(db, refreshed);
+    return res.status(201).json({ ok: true, data });
   } catch (err) {
-    db.exec('ROLLBACK');
     return res.status(500).json({ ok: false, error: 'TRANSACTION_FAILED', message: err.message });
   }
-});
+}));
 
-app.delete('/api/experimentos/:uuid', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.delete('/api/experimentos/:uuid', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED', message: 'Debes iniciar sesión para eliminar experimentos.' });
   }
-  const info = db.prepare('DELETE FROM experimentos WHERE usuario_id = ? AND uuid = ?').run(user.id, req.params.uuid);
-  return res.json({ ok: true, deletedUuid: req.params.uuid, deletedCount: info.changes });
-});
+  const info = await db.run(
+    'DELETE FROM experimentos WHERE usuario_id = ? AND uuid = ?',
+    [user.id, req.params.uuid]
+  );
+  return res.json({ ok: true, deletedUuid: req.params.uuid, deletedCount: info.rowCount });
+}));
 
-app.get('/api/assets', (req, res) => {
-  const db = getSqliteDb();
-  const rows = db.prepare('SELECT * FROM assets ORDER BY codigo ASC').all();
+app.get('/api/assets', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const rows = await db.all('SELECT * FROM assets ORDER BY codigo ASC');
   return res.json({ ok: true, total: rows.length, data: rows });
-});
+}));
 
 // ------------------------------------------------------------------------------
 // Endpoints: Trazabilidad del Módulo Pedagógico y Calificaciones (/api/pedagogia/*)
@@ -606,74 +644,127 @@ app.get('/api/assets', (req, res) => {
 function summarizePedagogyAttempts(rows = []) {
   const total = rows.length;
   if (total === 0) return { totalAttempts: 0, passedCount: 0, avgPercentage: 0, avgGrade5: 0 };
-  const passed = rows.filter((r) => Number(r.aprobado) === 1).length;
+  const passed = rows.filter((r) => Boolean(r.aprobado) && Number(r.aprobado) !== 0).length;
   const avgPct = Number((rows.reduce((acc, r) => acc + Number(r.porcentaje || 0), 0) / total).toFixed(2));
   const avgG5 = Number((rows.reduce((acc, r) => acc + Number(r.calificacion_escala_5 || 0), 0) / total).toFixed(2));
   return { totalAttempts: total, passedCount: passed, avgPercentage: avgPct, avgGrade5: avgG5 };
 }
 
-app.get('/api/pedagogia/modulos', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
-  const mods = db.prepare('SELECT * FROM modulos_pedagogicos WHERE activo = 1 ORDER BY orden ASC, id ASC').all();
-  const acts = db.prepare('SELECT * FROM actividades_evaluativas ORDER BY id ASC').all();
+function normalizeAttemptRow(r) {
+  if (!r) return null;
+  return {
+    ...r,
+    id: Number(r.id),
+    usuario_id: Number(r.usuario_id),
+    actividad_id: r.actividad_id !== null && r.actividad_id !== undefined ? Number(r.actividad_id) : null,
+    puntaje_obtenido: Number(r.puntaje_obtenido || 0),
+    puntaje_maximo: Number(r.puntaje_maximo || 100),
+    porcentaje: Number(r.porcentaje || 0),
+    calificacion_escala_5: Number(r.calificacion_escala_5 || 0),
+    aprobado: Boolean(r.aprobado) && Number(r.aprobado) !== 0,
+    duracion_seg: Number(r.duracion_seg || 0),
+    respuestas_json: parseJsonValue(r.respuestas_json, {}),
+    creado_en: normalizeIso(r.creado_en)
+  };
+}
+
+app.get('/api/pedagogia/modulos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
+  const [mods, acts] = await Promise.all([
+    db.all(`SELECT * FROM modulos_pedagogicos WHERE activo = ${db.TRUE_SQL} ORDER BY orden ASC, id ASC`),
+    db.all('SELECT * FROM actividades_evaluativas ORDER BY id ASC')
+  ]);
+
   const attemptsMap = new Map();
   if (user) {
-    const attRows = db.prepare(`
-      SELECT actividad_codigo, MAX(calificacion_escala_5) AS mejor_nota, MAX(aprobado) AS alguna_aprobada, COUNT(*) AS intentos
-      FROM intentos_actividad WHERE usuario_id = ? GROUP BY actividad_codigo
-    `).all(user.id);
-    attRows.forEach((r) => attemptsMap.set(r.actividad_codigo, r));
+    const attRows = await db.all(
+      `SELECT actividad_codigo,
+              MAX(calificacion_escala_5) AS mejor_nota,
+              MAX(CASE WHEN aprobado = ${db.TRUE_SQL} THEN 1 ELSE 0 END) AS alguna_aprobada,
+              COUNT(*) AS intentos
+       FROM intentos_actividad
+       WHERE usuario_id = ?
+       GROUP BY actividad_codigo`,
+      [user.id]
+    );
+    attRows.forEach((r) => {
+      attemptsMap.set(r.actividad_codigo, {
+        actividad_codigo: r.actividad_codigo,
+        mejor_nota: Number(r.mejor_nota || 0),
+        alguna_aprobada: Number(r.alguna_aprobada || 0),
+        intentos: Number(r.intentos || 0)
+      });
+    });
   }
-  const data = mods.map((m) => ({
-    ...m,
-    objetivos: JSON.parse(m.objetivos_json || '[]'),
-    contenidos: JSON.parse(m.contenidos_json || '[]'),
-    actividades: acts
-      .filter((a) => a.modulo_id === m.id)
-      .map((a) => ({ ...a, progresoUsuario: attemptsMap.get(a.codigo) || null }))
-  }));
-  return res.json({ ok: true, total: data.length, data });
-});
 
-app.get('/api/pedagogia/intentos', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+  const data = mods.map((m) => {
+    const modId = Number(m.id);
+    return {
+      ...m,
+      id: modId,
+      orden: Number(m.orden),
+      activo: Boolean(m.activo) && Number(m.activo) !== 0,
+      objetivos: parseJsonValue(m.objetivos_json, []),
+      contenidos: parseJsonValue(m.contenidos_json, []),
+      actividades: acts
+        .filter((a) => Number(a.modulo_id) === modId)
+        .map((a) => ({
+          ...a,
+          id: Number(a.id),
+          modulo_id: Number(a.modulo_id),
+          puntaje_maximo: Number(a.puntaje_maximo),
+          nota_aprobacion: Number(a.nota_aprobacion),
+          config_json: parseJsonValue(a.config_json, {}),
+          progresoUsuario: attemptsMap.get(a.codigo) || null
+        }))
+    };
+  });
+  return res.json({ ok: true, total: data.length, data });
+}));
+
+app.get('/api/pedagogia/intentos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED', message: 'Debes iniciar sesión para consultar calificaciones.' });
   }
-  const myRows = db.prepare(`
-    SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
-    FROM intentos_actividad i
-    JOIN usuarios u ON u.id = i.usuario_id
-    LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
-    WHERE i.usuario_id = ?
-    ORDER BY i.creado_en DESC, i.id DESC
-  `).all(user.id);
+  const rawMyRows = await db.all(
+    `SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
+     FROM intentos_actividad i
+     JOIN usuarios u ON u.id = i.usuario_id
+     LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
+     WHERE i.usuario_id = ?
+     ORDER BY i.creado_en DESC, i.id DESC`,
+    [user.id]
+  );
+  const myRows = rawMyRows.map(normalizeAttemptRow);
   const payload = {
     ok: true,
     userRole: user.rol,
     data: myRows,
     summary: summarizePedagogyAttempts(myRows)
   };
+
   if ((user.rol === 'profesor' || user.rol === 'admin') && req.query.scope === 'all') {
-    const courseRows = db.prepare(`
-      SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
-      FROM intentos_actividad i
-      JOIN usuarios u ON u.id = i.usuario_id
-      LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
-      ORDER BY i.creado_en DESC, i.id DESC
-      LIMIT 200
-    `).all();
+    const rawCourseRows = await db.all(
+      `SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
+       FROM intentos_actividad i
+       JOIN usuarios u ON u.id = i.usuario_id
+       LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
+       ORDER BY i.creado_en DESC, i.id DESC
+       LIMIT 200`
+    );
+    const courseRows = rawCourseRows.map(normalizeAttemptRow);
     payload.courseAttempts = courseRows;
     payload.courseSummary = summarizePedagogyAttempts(courseRows);
   }
   return res.json(payload);
-});
+}));
 
-app.post('/api/pedagogia/intentos', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.post('/api/pedagogia/intentos', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED', message: 'Debes iniciar sesión para guardar tu evaluación en la BD.' });
   }
@@ -683,7 +774,11 @@ app.post('/api/pedagogia/intentos', (req, res) => {
   if (!actCode) {
     return res.status(400).json({ ok: false, error: 'MISSING_ACTIVITY_CODE', message: 'Falta el código de actividad.' });
   }
-  const actRow = db.prepare('SELECT id, puntaje_maximo, nota_aprobacion FROM actividades_evaluativas WHERE codigo = ? LIMIT 1').get(actCode);
+
+  const actRow = await db.get(
+    'SELECT id, puntaje_maximo, nota_aprobacion FROM actividades_evaluativas WHERE codigo = ? LIMIT 1',
+    [actCode]
+  );
   const maxScore = Math.max(1, Number(body.puntaje_maximo ?? body.maxScore ?? actRow?.puntaje_maximo ?? 100));
   const rawScore = Number(body.puntaje_obtenido ?? body.score ?? 0);
   const score = Math.max(0, Math.min(rawScore, maxScore));
@@ -691,50 +786,85 @@ app.post('/api/pedagogia/intentos', (req, res) => {
   const pct = Math.max(0, Math.min(100, rawPct !== undefined ? Number(rawPct) : Number(((score / maxScore) * 100).toFixed(2))));
   const grade5 = Math.max(0, Math.min(5, Number((pct / 20).toFixed(2))));
   const passMin = Number(actRow?.nota_aprobacion ?? 60);
-  const passed = (body.aprobado !== undefined ? Boolean(body.aprobado) : pct >= passMin) ? 1 : 0;
+  const passedVal = db.boolParam(body.aprobado !== undefined ? Boolean(body.aprobado) : pct >= passMin);
   const feedback = String(body.retroalimentacion || body.overallFeedback || '').trim().slice(0, 1500);
   const answersJson = JSON.stringify(body.respuestas || body.respuestas_json || {});
   const durationSec = Math.max(0, Math.round(Number(body.duracion_seg || body.durationSec || 0)));
   const ts = new Date().toISOString();
 
-  const info = db.prepare(`
-    INSERT INTO intentos_actividad (
-      usuario_id, actividad_id, actividad_codigo, modulo_codigo,
-      puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5,
-      aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(user.id, actRow?.id || null, actCode, modCode, score, maxScore, pct, grade5, passed, feedback, answersJson, durationSec, ts);
+  const inserted = await db.insert(
+    `INSERT INTO intentos_actividad (
+       usuario_id, actividad_id, actividad_codigo, modulo_codigo,
+       puntaje_obtenido, puntaje_maximo, porcentaje, calificacion_escala_5,
+       aprobado, retroalimentacion, respuestas_json, duracion_seg, creado_en
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      user.id,
+      actRow ? Number(actRow.id) : null,
+      actCode,
+      modCode,
+      score,
+      maxScore,
+      pct,
+      grade5,
+      passedVal,
+      feedback,
+      answersJson,
+      durationSec,
+      ts
+    ]
+  );
 
-  const created = db.prepare(`
-    SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
-    FROM intentos_actividad i
-    JOIN usuarios u ON u.id = i.usuario_id
-    LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
-    WHERE i.id = ?
-  `).get(info.lastInsertRowid);
-  return res.status(201).json({ ok: true, data: created });
-});
+  const created = await db.get(
+    `SELECT i.*, a.titulo AS actividad_titulo, u.nombre AS usuario_nombre, u.rol AS usuario_rol
+     FROM intentos_actividad i
+     JOIN usuarios u ON u.id = i.usuario_id
+     LEFT JOIN actividades_evaluativas a ON a.id = i.actividad_id
+     WHERE i.id = ?`,
+    [inserted.id]
+  );
+  return res.status(201).json({ ok: true, data: normalizeAttemptRow(created) });
+}));
 
-function fetchTeacherQuizzes(db) {
-  const rows = db.prepare(`
-    SELECT q.*, u.nombre AS autor_nombre, u.rol AS autor_rol
-    FROM cuestionarios_docente q
-    JOIN usuarios u ON u.id = q.creado_por_usuario_id
-    ORDER BY q.actualizado_en DESC, q.id DESC
-  `).all();
-  const stmtPreg = db.prepare('SELECT * FROM cuestionario_preguntas WHERE cuestionario_id = ? ORDER BY orden ASC, id ASC');
-  return rows.map((r) => ({
-    ...r,
-    preguntas: stmtPreg.all(r.id).map((p) => ({
+async function fetchTeacherQuizzes(db) {
+  const [rows, allPregs] = await Promise.all([
+    db.all(
+      `SELECT q.*, u.nombre AS autor_nombre, u.rol AS autor_rol
+       FROM cuestionarios_docente q
+       JOIN usuarios u ON u.id = q.creado_por_usuario_id
+       ORDER BY q.actualizado_en DESC, q.id DESC`
+    ),
+    db.all('SELECT * FROM cuestionario_preguntas ORDER BY cuestionario_id ASC, orden ASC, id ASC')
+  ]);
+
+  const byQuizId = new Map();
+  for (const p of allPregs) {
+    const qid = Number(p.cuestionario_id);
+    if (!byQuizId.has(qid)) byQuizId.set(qid, []);
+    byQuizId.get(qid).push({
       ...p,
-      opciones: (() => {
-        try { return JSON.parse(p.opciones_json || '[]'); } catch { return []; }
-      })()
-    }))
-  }));
+      id: Number(p.id),
+      cuestionario_id: qid,
+      orden: Number(p.orden),
+      opciones: parseJsonValue(p.opciones_json, [])
+    });
+  }
+
+  return rows.map((r) => {
+    const qid = Number(r.id);
+    return {
+      ...r,
+      id: qid,
+      creado_por_usuario_id: Number(r.creado_por_usuario_id),
+      publicado: Boolean(r.publicado) && Number(r.publicado) !== 0,
+      creado_en: normalizeIso(r.creado_en),
+      actualizado_en: normalizeIso(r.actualizado_en),
+      preguntas: byQuizId.get(qid) || []
+    };
+  });
 }
 
-function validateAndSaveTeacherQuiz(db, user, body = {}, targetKey = null) {
+async function validateAndSaveTeacherQuiz(db, user, body = {}, targetKey = null) {
   if (!user) {
     return { status: 401, payload: { ok: false, error: 'AUTH_REQUIRED', message: 'Debes iniciar sesión.' } };
   }
@@ -747,12 +877,16 @@ function validateAndSaveTeacherQuiz(db, user, body = {}, targetKey = null) {
   }
   const descripcion = String(body.descripcion || '').trim().slice(0, 800);
   let modCode = String(body.modulo_codigo || 'mod_01_fundamentos').trim();
-  let modRow = db.prepare('SELECT id, codigo, nivel_dificultad FROM modulos_pedagogicos WHERE codigo = ? LIMIT 1').get(modCode);
+  let modRow = await db.get(
+    'SELECT id, codigo, nivel_dificultad FROM modulos_pedagogicos WHERE codigo = ? LIMIT 1',
+    [modCode]
+  );
   if (!modRow) {
-    modRow = db.prepare('SELECT id, codigo, nivel_dificultad FROM modulos_pedagogicos ORDER BY orden ASC LIMIT 1').get();
+    modRow = await db.get('SELECT id, codigo, nivel_dificultad FROM modulos_pedagogicos ORDER BY orden ASC LIMIT 1');
     if (!modRow) return { status: 400, payload: { ok: false, error: 'INVALID_MODULE' } };
     modCode = modRow.codigo;
   }
+
   const rawPreguntas = Array.isArray(body.preguntas) ? body.preguntas : [];
   if (rawPreguntas.length === 0) {
     return { status: 400, payload: { ok: false, error: 'NO_QUESTIONS', message: 'Incluye al menos una pregunta.' } };
@@ -794,89 +928,111 @@ function validateAndSaveTeacherQuiz(db, user, body = {}, targetKey = null) {
 
   const ts = new Date().toISOString();
   const lookup = String(targetKey || body.codigo || body.id || '').trim();
-  const existing = lookup
-    ? db.prepare('SELECT * FROM cuestionarios_docente WHERE codigo = ? OR CAST(id AS TEXT) = ? LIMIT 1').get(lookup, lookup)
-    : null;
+  const { statusCode, quizDbId } = await db.transaction(async (tx) => {
+    const existing = lookup
+      ? await tx.get('SELECT * FROM cuestionarios_docente WHERE codigo = ? OR CAST(id AS TEXT) = ? LIMIT 1', [lookup, lookup])
+      : null;
 
-  let quizDbId;
-  let quizCode;
-  let actCode;
-  let statusCode;
+    let qDbId;
+    let qCode;
+    let aCode;
+    let sCode;
 
-  if (existing) {
-    quizDbId = existing.id;
-    quizCode = existing.codigo;
-    actCode = existing.actividad_codigo;
-    db.prepare('UPDATE cuestionarios_docente SET titulo = ?, descripcion = ?, modulo_codigo = ?, actualizado_en = ? WHERE id = ?')
-      .run(titulo, descripcion, modCode, ts, quizDbId);
-    db.prepare('DELETE FROM cuestionario_preguntas WHERE cuestionario_id = ?').run(quizDbId);
-    statusCode = 200;
-  } else {
-    quizCode = String(body.codigo || `cuest_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
-    actCode = `act_${quizCode}`.slice(0, 78);
-    const info = db.prepare(`
-      INSERT INTO cuestionarios_docente
-      (codigo, titulo, descripcion, modulo_codigo, actividad_codigo, creado_por_usuario_id, publicado, creado_en, actualizado_en)
-      VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-    `).run(quizCode, titulo, descripcion, modCode, actCode, user.id, ts, ts);
-    quizDbId = Number(info.lastInsertRowid);
-    statusCode = 201;
-  }
+    if (existing) {
+      qDbId = Number(existing.id);
+      qCode = existing.codigo;
+      aCode = existing.actividad_codigo;
+      await tx.run(
+        'UPDATE cuestionarios_docente SET titulo = ?, descripcion = ?, modulo_codigo = ?, actualizado_en = ? WHERE id = ?',
+        [titulo, descripcion, modCode, ts, qDbId]
+      );
+      await tx.run('DELETE FROM cuestionario_preguntas WHERE cuestionario_id = ?', [qDbId]);
+      sCode = 200;
+    } else {
+      qCode = String(body.codigo || `cuest_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
+      aCode = `act_${qCode}`.slice(0, 78);
+      const info = await tx.insert(
+        `INSERT INTO cuestionarios_docente
+         (codigo, titulo, descripcion, modulo_codigo, actividad_codigo, creado_por_usuario_id, publicado, creado_en, actualizado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ${tx.TRUE_SQL}, ?, ?)`,
+        [qCode, titulo, descripcion, modCode, aCode, user.id, ts, ts]
+      );
+      qDbId = info.id;
+      sCode = 201;
+    }
 
-  const insP = db.prepare(`
-    INSERT INTO cuestionario_preguntas
-    (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const pr of cleanPreguntas) {
-    insP.run(quizDbId, pr.orden, pr.enunciado, pr.imagen_url, pr.imagen_alt, JSON.stringify(pr.opciones), pr.opcion_correcta, pr.retro_correcta, pr.retro_incorrecta);
-  }
+    for (const pr of cleanPreguntas) {
+      await tx.run(
+        `INSERT INTO cuestionario_preguntas
+         (cuestionario_id, orden, enunciado, imagen_url, imagen_alt, opciones_json, opcion_correcta, retro_correcta, retro_incorrecta)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          qDbId,
+          pr.orden,
+          pr.enunciado,
+          pr.imagen_url,
+          pr.imagen_alt,
+          JSON.stringify(pr.opciones),
+          pr.opcion_correcta,
+          pr.retro_correcta,
+          pr.retro_incorrecta
+        ]
+      );
+    }
 
-  db.prepare(`
-    INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json)
-    VALUES (?, ?, 'cuestionario', ?, 100, 60, ?, ?)
-    ON CONFLICT(codigo) DO UPDATE SET modulo_id = excluded.modulo_id, titulo = excluded.titulo, dificultad = excluded.dificultad, config_json = excluded.config_json
-  `).run(modRow.id, actCode, titulo, modRow.nivel_dificultad, JSON.stringify({ cuestionarioCodigo: quizCode }));
+    await tx.run(
+      `INSERT INTO actividades_evaluativas (modulo_id, codigo, tipo, titulo, puntaje_maximo, nota_aprobacion, dificultad, config_json)
+       VALUES (?, ?, 'cuestionario', ?, 100, 60, ?, ?)
+       ON CONFLICT(codigo) DO UPDATE SET modulo_id = excluded.modulo_id, titulo = excluded.titulo, dificultad = excluded.dificultad, config_json = excluded.config_json`,
+      [Number(modRow.id), aCode, titulo, modRow.nivel_dificultad, JSON.stringify({ cuestionarioCodigo: qCode })]
+    );
 
-  const data = fetchTeacherQuizzes(db).find((q) => q.id === quizDbId) || null;
+    return { statusCode: sCode, quizDbId: qDbId };
+  });
+
+  const allQuizzes = await fetchTeacherQuizzes(db);
+  const data = allQuizzes.find((q) => q.id === quizDbId) || null;
   return { status: statusCode, payload: { ok: true, data } };
 }
 
-app.get('/api/pedagogia/cuestionarios', (req, res) => {
-  const db = getSqliteDb();
-  const quizzes = fetchTeacherQuizzes(db);
+app.get('/api/pedagogia/cuestionarios', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const quizzes = await fetchTeacherQuizzes(db);
   return res.json({ ok: true, total: quizzes.length, data: quizzes });
-});
+}));
 
-app.post('/api/pedagogia/cuestionarios', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
-  const { status, payload } = validateAndSaveTeacherQuiz(db, user, req.body || {}, null);
+app.post('/api/pedagogia/cuestionarios', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
+  const { status, payload } = await validateAndSaveTeacherQuiz(db, user, req.body || {}, null);
   return res.status(status).json(payload);
-});
+}));
 
-app.put('/api/pedagogia/cuestionarios/:id', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
-  const { status, payload } = validateAndSaveTeacherQuiz(db, user, req.body || {}, req.params.id);
+app.put('/api/pedagogia/cuestionarios/:id', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
+  const { status, payload } = await validateAndSaveTeacherQuiz(db, user, req.body || {}, req.params.id);
   return res.status(status).json(payload);
-});
+}));
 
-app.delete('/api/pedagogia/cuestionarios/:id', (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.delete('/api/pedagogia/cuestionarios/:id', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED' });
   if (!['profesor', 'admin'].includes(user.rol)) {
     return res.status(403).json({ ok: false, error: 'FORBIDDEN_ROLE', message: 'Solo los docentes pueden eliminar cuestionarios.' });
   }
   const target = String(req.params.id || '').trim();
-  const info = db.prepare('DELETE FROM cuestionarios_docente WHERE codigo = ? OR CAST(id AS TEXT) = ?').run(target, target);
-  return res.json({ ok: true, deletedId: target, deletedCount: info.changes });
-});
+  const info = await db.run(
+    'DELETE FROM cuestionarios_docente WHERE codigo = ? OR CAST(id AS TEXT) = ?',
+    [target, target]
+  );
+  return res.json({ ok: true, deletedId: target, deletedCount: info.rowCount });
+}));
 
-app.post('/api/pedagogia/cuestionarios/generar-ia', async (req, res) => {
-  const db = getSqliteDb();
-  const user = getAuthenticatedUser(db, req);
+app.post('/api/pedagogia/cuestionarios/generar-ia', asyncHandler(async (req, res) => {
+  const db = await getDatabase();
+  const user = await getAuthenticatedUser(db, req);
   if (!user) {
     return res.status(401).json({ ok: false, error: 'AUTH_REQUIRED', message: 'Debes iniciar sesión como docente para usar Newt-ON.' });
   }
@@ -955,13 +1111,16 @@ Devuelve SOLO JSON válido: {"questions":[{"enunciado":"...","imagen_sugerida":"
           }
         }
       } catch {
-        // Siguiente modelo o motor SQLite
+        // Siguiente modelo o motor en base de datos
       }
     }
   }
 
   const rxnRow = topic
-    ? db.prepare('SELECT nombre, ecuacion_texto, tipo, descripcion FROM reacciones WHERE LOWER(nombre) LIKE ? OR LOWER(ecuacion_texto) LIKE ? LIMIT 1').get(`%${topic.toLowerCase()}%`, `%${topic.toLowerCase()}%`)
+    ? await db.get(
+        'SELECT nombre, ecuacion_texto, tipo, descripcion FROM reacciones WHERE LOWER(nombre) LIKE ? OR LOWER(ecuacion_texto) LIKE ? LIMIT 1',
+        [`%${topic.toLowerCase()}%`, `%${topic.toLowerCase()}%`]
+      )
     : null;
   const fallbackPool = [
     rxnRow ? {
@@ -991,12 +1150,12 @@ Devuelve SOLO JSON válido: {"questions":[{"enunciado":"...","imagen_sugerida":"
     }
   ];
   return res.json({ ok: true, questions: sanitizeList(fallbackPool).slice(0, count), source: 'newt_on_chemistry_engine' });
-});
+}));
 
 // ------------------------------------------------------------------------------
 // Endpoint: Asistente Científico IA (Gemini API con Fallback Didáctico)
 // ------------------------------------------------------------------------------
-app.post('/api/ai-chat', async (req, res) => {
+app.post('/api/ai-chat', asyncHandler(async (req, res) => {
   const { question, reactionContext } = req.body || {};
   const q = String(question || '').trim();
   const rxn = reactionContext || {};
@@ -1060,7 +1219,7 @@ Pregunta del estudiante: "${q}"`;
 
   const answer = generateOfflineExplanation(q, rxn);
   return res.json({ ok: true, answer, source: 'offline_expert_tutor' });
-});
+}));
 
 function generateOfflineExplanation(q, rxn = {}) {
   const qRaw = String(q || '').trim();
@@ -1123,17 +1282,36 @@ function generateOfflineExplanation(q, rxn = {}) {
   return parts.join(' ');
 }
 
+if (!process.env.VERCEL) {
+  app.use(express.static(ROOT_DIR));
+}
+
 app.use((err, req, res, next) => {
-  console.error('[ScienceTIC API Error]:', err.stack);
-  res.status(500).json({ ok: false, error: 'INTERNAL_SERVER_ERROR', message: err.message });
+  console.error('[ScienceTIC API Error]:', err.stack || err.message);
+  const status = err.code === 'POSTGRES_NOT_CONFIGURED' ? 503 : 500;
+  res.status(status).json({
+    ok: false,
+    error: err.code || 'INTERNAL_SERVER_ERROR',
+    message: err.message
+  });
 });
 
 if (process.argv[1] === __filename) {
-  app.listen(PORT, () => {
-    console.log(`[ScienceTIC Backend] Servidor activo en http://127.0.0.1:${PORT}`);
-    console.log(`[ScienceTIC Backend] Base de Datos Relacional Activa: ${SQLITE_DB_PATH}`);
-  });
+  getDatabase()
+    .then((db) => {
+      app.listen(PORT, () => {
+        console.log(`[ScienceTIC Backend] Servidor activo en http://127.0.0.1:${PORT}`);
+        console.log(
+          db.isPg
+            ? '[ScienceTIC Backend] Base de Datos Activa: PostgreSQL Cloud / Compartida'
+            : `[ScienceTIC Backend] Base de Datos Relacional Local: ${db.dbPath}`
+        );
+      });
+    })
+    .catch((err) => {
+      console.error('[ScienceTIC Backend] Error al inicializar base de datos:', err);
+      process.exit(1);
+    });
 }
 
 export default app;
-export { pool, getSqliteDb };

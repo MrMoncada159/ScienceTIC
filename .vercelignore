@@ -1,0 +1,12 @@
+node_modules
+server/node_modules
+.git
+.env
+.env.*
+!.env.example
+server/.env
+server/db/*.sqlite
+server/db/*.sqlite-*
+.test_artifacts
+__pycache__
+*.pyc

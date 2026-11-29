@@ -201,7 +201,7 @@ export async function checkServerAvailability(forceCheck = false) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = setTimeout(() => {
     if (controller) controller.abort();
-  }, 1500);
+  }, 4500);
 
   try {
     const res = await fetch(`${API_BASE_URL}/health`, {
